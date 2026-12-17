@@ -1,0 +1,312 @@
+@import '@fontsource/plus-jakarta-sans/400.css';
+@import '@fontsource/plus-jakarta-sans/500.css';
+@import '@fontsource/plus-jakarta-sans/600.css';
+@import '@fontsource/plus-jakarta-sans/700.css';
+@import '@fontsource/cormorant-garamond/400.css';
+@import '@fontsource/cormorant-garamond/600.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+[data-theme='light'] {
+  --bg-canvas: #FAF8F5;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F3EFE8;
+  --ink-primary: #141517;
+  --ink-secondary: #555860;
+  --ink-muted: #7B7E85;
+  --border-hairline: rgba(20, 21, 23, 0.09);
+
+  --accent-primary: #A6824B;
+  --accent-hover: #8E6E3C;
+  --accent-soft: rgba(166, 130, 75, 0.12);
+  --accent-ink: #FAF8F5;
+}
+
+[data-theme='dark'] {
+  --bg-canvas: #141517;
+  --bg-surface: #1B1D20;
+  --bg-subtle: #23262B;
+  --ink-primary: #F5F2EC;
+  --ink-secondary: #A9ACB5;
+  --ink-muted: #7C808B;
+  --border-hairline: rgba(250, 248, 245, 0.10);
+
+  --accent-primary: #C8A66E;
+  --accent-hover: #D8B884;
+  --accent-soft: rgba(200, 166, 110, 0.16);
+  --accent-ink: #141517;
+}
+
+[data-accent='sage'] {
+  --accent-primary: #2D6A54;
+  --accent-hover: #245543;
+  --accent-soft: rgba(45, 106, 84, 0.12);
+  --accent-ink: #FAF8F5;
+}
+
+[data-theme='dark'][data-accent='sage'] {
+  --accent-primary: #5BA388;
+  --accent-hover: #70B59B;
+  --accent-soft: rgba(91, 163, 136, 0.18);
+  --accent-ink: #141517;
+}
+
+[data-accent='rosewood'] {
+  --accent-primary: #8B4E56;
+  --accent-hover: #744047;
+  --accent-soft: rgba(139, 78, 86, 0.12);
+  --accent-ink: #FAF8F5;
+}
+
+[data-theme='dark'][data-accent='rosewood'] {
+  --accent-primary: #C8838B;
+  --accent-hover: #D6979E;
+  --accent-soft: rgba(200, 131, 139, 0.18);
+  --accent-ink: #141517;
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.font-display {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  letter-spacing: -0.02em;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.luxury-transition {
+  transition-property: color, background-color, border-color, transform, opacity, box-shadow;
+  transition-duration: 240ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes pageEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes tabEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes modalEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes backdropEnter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes dropdownEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes drawerEnter {
+  from {
+    transform: translate3d(-100%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-page-enter {
+  animation: pageEnter 280ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.animate-tab-enter {
+  animation: tabEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.animate-modal-enter {
+  animation: modalEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-backdrop-enter {
+  animation: backdropEnter 180ms ease-out both;
+}
+
+.animate-dropdown-enter {
+  animation: dropdownEnter 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-drawer-enter {
+  animation: drawerEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sidebar-accordion {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sidebar-accordion[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.sidebar-accordion-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+@keyframes staggerFadeUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.stagger-children > * {
+  animation: staggerFadeUp 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.stagger-children > *:nth-child(1) { animation-delay: 0ms; }
+.stagger-children > *:nth-child(2) { animation-delay: 35ms; }
+.stagger-children > *:nth-child(3) { animation-delay: 70ms; }
+.stagger-children > *:nth-child(4) { animation-delay: 105ms; }
+.stagger-children > *:nth-child(5) { animation-delay: 140ms; }
+.stagger-children > *:nth-child(6) { animation-delay: 175ms; }
+
+.luxury-card {
+  transition:
+    transform 190ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 190ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 190ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.luxury-card:hover {
+  transform: translate3d(0, -1.5px, 0);
+  border-color: rgba(166, 130, 75, 0.32);
+  box-shadow: 0 10px 26px -14px rgba(20, 21, 23, 0.16);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.luxury-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(123, 126, 133, 0.28) transparent;
+}
+
+.luxury-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.luxury-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.luxury-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(123, 126, 133, 0.26);
+  border-radius: 9999px;
+}
+
+.luxury-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(123, 126, 133, 0.45);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Official Blossomé Clinic Print Rules (A4 Portrait & Thermal 80mm) */
+@media print {
+  @page {
+    margin: 10mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #141517 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-sheet {
+    position: static !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #141517 !important;
+  }
+
+  .print-thermal-80 {
+    width: 76mm !important;
+    max-width: 76mm !important;
+    font-size: 11px !important;
+    line-height: 1.35 !important;
+    margin: 0 auto !important;
+  }
+}
