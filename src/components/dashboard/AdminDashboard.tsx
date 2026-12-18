@@ -71,7 +71,7 @@ export function AdminDashboard({
     const activeAppointments = appointments.filter(
       (a) =>
         a.appointment_date >= todayWib &&
-        ['booked', 'checked_in', 'in_treatment'].includes(a.status),
+        ['booked', 'checked_in', 'in_treatment', 'awaiting_payment'].includes(a.status),
     ).length;
 
     return {
@@ -189,9 +189,6 @@ export function AdminDashboard({
             <p className="font-display text-2xl font-semibold text-ink-primary tabular-nums mt-3">
               {formatIDR(metrics.totalBhpCost)}
             </p>
-            <p className="text-[11px] text-ink-muted mt-2">
-              Tercatat otomatis pada cashflow outflow_bhp
-            </p>
           </div>
 
           <div className="bg-surface border border-hairline rounded-2xl p-5 flex flex-col justify-between">
@@ -213,15 +210,9 @@ export function AdminDashboard({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-7 bg-surface border border-hairline rounded-2xl p-6 space-y-4">
           <div className="flex items-center justify-between">
-            <div>
-              <h2 className="font-display text-xl font-semibold text-ink-primary">
-                Tren Arus Kas Klinik
-              </h2>
-              <p className="text-xs text-ink-muted">
-                Perbandingan pendapatan masuk vs beban pemakaian BHP
-              </p>
-            </div>
-            <Badge tone="accent">Realtime Ledger</Badge>
+            <h2 className="font-display text-xl font-semibold text-ink-primary">
+              Tren Arus Kas
+            </h2>
           </div>
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
@@ -266,9 +257,6 @@ export function AdminDashboard({
             <h2 className="font-display text-xl font-semibold text-ink-primary">
               Treatment Terpopuler
             </h2>
-            <p className="text-xs text-ink-muted">
-              Kontribusi pendapatan tertinggi berdasarkan transaksi lunas
-            </p>
           </div>
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
@@ -308,14 +296,9 @@ export function AdminDashboard({
       {/* Recent Cashflow Ledger */}
       <div className="bg-surface border border-hairline rounded-2xl overflow-hidden">
         <div className="px-6 py-4 border-b border-hairline flex items-center justify-between">
-          <div>
-            <h2 className="font-display text-xl font-semibold text-ink-primary">
-              Jurnal Arus Kas Terbaru
-            </h2>
-            <p className="text-xs text-ink-muted">
-              Entri otomatis dari transaksi pembayaran dan pemakaian BHP
-            </p>
-          </div>
+          <h2 className="font-display text-xl font-semibold text-ink-primary">
+            Jurnal Arus Kas Terbaru
+          </h2>
         </div>
         <div className="divide-y divide-hairline">
           {cashflow.slice(0, 6).map((entry) => (

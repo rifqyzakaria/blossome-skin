@@ -18,7 +18,9 @@ import {
   type CommissionBasis,
   type CommissionScope,
   type DoctorDetail,
+  type MarketingDetail,
   type NurseDetail,
+  type PatientDetail,
   type Product,
   type SalaryScheme,
   type StaffFeePayout,
@@ -61,9 +63,13 @@ interface StaffFeesWorkspaceProps {
   currentUserId?: string | null;
   preparedByName?: string;
   currentDoctorId?: string | null;
+  currentNurseId?: string | null;
+  currentMarketingId?: string | null;
   doctors: DoctorDetail[];
   nurses: NurseDetail[];
   admins: AdminDetail[];
+  marketers?: MarketingDetail[];
+  patients?: PatientDetail[];
   transactions: TransactionRecord[];
   treatments: Treatment[];
   products: Product[];
@@ -81,12 +87,14 @@ const ROLE_BADGE_LABEL: Record<StaffFeeRole, string> = {
   doctor: 'Dokter',
   nurse: 'Perawat',
   admin: 'Admin',
+  marketing: 'Marketing',
 };
 
 const SCHEME_LABEL: Record<SalaryScheme, string> = {
   monthly_net: 'Gaji Net per Bulan',
   commission_only: 'Komisi % Penjualan',
   hybrid: 'Komisi % Penjualan',
+  per_patient_referral: 'Fee per Pasien (Closed Bill)',
 };
 
 function getLastMonthRange(todayWib: string): { from: string; to: string } {
@@ -115,9 +123,13 @@ export function StaffFeesWorkspace({
   currentUserId = null,
   preparedByName,
   currentDoctorId = null,
+  currentNurseId = null,
+  currentMarketingId = null,
   doctors,
   nurses,
   admins,
+  marketers = [],
+  patients = [],
   transactions,
   treatments,
   products,
@@ -156,6 +168,7 @@ export function StaffFeesWorkspace({
   const [allowance, setAllowance] = useState<number>(0);
   const [treatmentPct, setTreatmentPct] = useState<number>(10);
   const [productPct, setProductPct] = useState<number>(5);
+  const [patientReferralFee, setPatientReferralFee] = useState<number>(100000);
   const [commissionBasis, setCommissionBasis] = useState<CommissionBasis>('revenue');
   const [commissionScope, setCommissionScope] = useState<CommissionScope>('assigned_only');
   const [applyPpn, setApplyPpn] = useState<boolean>(false);
@@ -173,6 +186,7 @@ export function StaffFeesWorkspace({
   const [bulkBaseSalary, setBulkBaseSalary] = useState<number>(4500000);
   const [bulkTrtPct, setBulkTrtPct] = useState<number>(15);
   const [bulkProdPct, setBulkProdPct] = useState<number>(10);
+  const [bulkPatientFee, setBulkPatientFee] = useState<number>(100000);
   const [bulkBasis, setBulkBasis] = useState<CommissionBasis>('revenue');
   const [bulkScope, setBulkScope] = useState<CommissionScope>('assigned_only');
   const [bulkApplyPpn, setBulkApplyPpn] = useState<boolean>(false);
@@ -209,6 +223,8 @@ export function StaffFeesWorkspace({
         doctors,
         nurses,
         admins,
+        marketers,
+        patients,
         rules,
         transactions,
         treatments,
@@ -221,6 +237,8 @@ export function StaffFeesWorkspace({
       doctors,
       nurses,
       admins,
+      marketers,
+      patients,
       rules,
       transactions,
       treatments,
@@ -237,11 +255,22 @@ export function StaffFeesWorkspace({
       rows = rows.filter(
         (r) => r.staffRole === 'doctor' && currentDoctorId && r.staffId === currentDoctorId,
       );
+    } else if (role === 'nurse') {
+      rows = rows.filter(
+        (r) => r.staffRole === 'nurse' && currentNurseId && r.staffId === currentNurseId,
+      );
+    } else if (role === 'marketing') {
+      rows = rows.filter(
+        (r) =>
+          r.staffRole === 'marketing' &&
+          currentMarketingId &&
+          r.staffId === currentMarketingId,
+      );
     } else if (roleFilter !== 'ALL') {
       rows = rows.filter((r) => r.staffRole === roleFilter);
     }
     return rows;
-  }, [calculation.rows, role, currentDoctorId, roleFilter]);
+  }, [calculation.rows, role, currentDoctorId, currentNurseId, currentMarketingId, roleFilter]);
 
   const visibleTotals = useMemo(
     () =>
@@ -251,12 +280,22 @@ export function StaffFeesWorkspace({
           acc.allowance += r.allowanceAmount;
           acc.trtComm += r.treatmentCommissionAmount;
           acc.prodComm += r.productCommissionAmount;
+          acc.refFee += r.referralFeeAmount;
           acc.ppn += r.ppnAmount;
           acc.pph += r.pphAmount;
           acc.total += r.totalFee;
           return acc;
         },
-        { baseSalary: 0, allowance: 0, trtComm: 0, prodComm: 0, ppn: 0, pph: 0, total: 0 },
+        {
+          baseSalary: 0,
+          allowance: 0,
+          trtComm: 0,
+          prodComm: 0,
+          refFee: 0,
+          ppn: 0,
+          pph: 0,
+          total: 0,
+        },
       ),
     [visibleRows],
   );
@@ -267,11 +306,24 @@ export function StaffFeesWorkspace({
         (r) => r.staff_role === 'doctor' && currentDoctorId && r.staff_id === currentDoctorId,
       );
     }
+    if (role === 'nurse') {
+      return rules.filter(
+        (r) => r.staff_role === 'nurse' && currentNurseId && r.staff_id === currentNurseId,
+      );
+    }
+    if (role === 'marketing') {
+      return rules.filter(
+        (r) =>
+          r.staff_role === 'marketing' &&
+          currentMarketingId &&
+          r.staff_id === currentMarketingId,
+      );
+    }
     if (roleFilter !== 'ALL') {
       return rules.filter((r) => r.staff_role === roleFilter);
     }
     return rules;
-  }, [rules, role, currentDoctorId, roleFilter]);
+  }, [rules, role, currentDoctorId, currentNurseId, currentMarketingId, roleFilter]);
 
   const visiblePayouts = useMemo(() => {
     if (role === 'doctor') {
@@ -279,11 +331,24 @@ export function StaffFeesWorkspace({
         (p) => p.staff_role === 'doctor' && currentDoctorId && p.staff_id === currentDoctorId,
       );
     }
+    if (role === 'nurse') {
+      return payouts.filter(
+        (p) => p.staff_role === 'nurse' && currentNurseId && p.staff_id === currentNurseId,
+      );
+    }
+    if (role === 'marketing') {
+      return payouts.filter(
+        (p) =>
+          p.staff_role === 'marketing' &&
+          currentMarketingId &&
+          p.staff_id === currentMarketingId,
+      );
+    }
     if (roleFilter !== 'ALL') {
       return payouts.filter((p) => p.staff_role === roleFilter);
     }
     return payouts;
-  }, [payouts, role, currentDoctorId, roleFilter]);
+  }, [payouts, role, currentDoctorId, currentNurseId, currentMarketingId, roleFilter]);
 
   const periodLabel = useMemo(() => {
     if (!dateFrom && !dateTo) return 'Semua Periode';
@@ -308,21 +373,41 @@ export function StaffFeesWorkspace({
     if (ruleRole === 'nurse') {
       return nurses.map((n) => ({ id: n.id, name: n.full_name }));
     }
+    if (ruleRole === 'marketing') {
+      return marketers.map((m) => ({ id: m.id, name: m.full_name }));
+    }
     return admins.map((a) => ({ id: a.id, name: a.full_name }));
-  }, [ruleRole, doctors, nurses, admins]);
+  }, [ruleRole, doctors, nurses, marketers, admins]);
 
   const openRuleModal = (rule?: StaffFeeRule) => {
     const targetRole = rule?.staff_role ?? 'doctor';
     setEditingRule(rule ?? null);
     setRuleRole(targetRole);
     const defaultStaffList =
-      targetRole === 'doctor' ? doctors : targetRole === 'nurse' ? nurses : admins;
-    setRuleStaffId(rule?.staff_id ?? defaultStaffList[0]?.id ?? '');
-    setSalaryScheme(rule?.salary_scheme === 'monthly_net' ? 'monthly_net' : 'commission_only');
+      targetRole === 'doctor'
+        ? doctors
+        : targetRole === 'nurse'
+          ? nurses
+          : targetRole === 'marketing'
+            ? marketers
+            : admins;
+    const defaultStaffId = rule?.staff_id ?? defaultStaffList[0]?.id ?? '';
+    setRuleStaffId(defaultStaffId);
+    setSalaryScheme(
+      targetRole === 'marketing'
+        ? 'per_patient_referral'
+        : rule?.salary_scheme === 'monthly_net'
+          ? 'monthly_net'
+          : 'commission_only',
+    );
     setBaseSalary(rule?.base_monthly_salary ?? 0);
     setAllowance(rule?.allowance_amount ?? 0);
     setTreatmentPct(rule?.treatment_commission_pct ?? 10);
     setProductPct(rule?.product_commission_pct ?? 5);
+    const matchedMarketer = marketers.find((m) => m.id === defaultStaffId);
+    setPatientReferralFee(
+      rule?.patient_referral_fee ?? matchedMarketer?.default_patient_fee ?? 100000,
+    );
     setCommissionBasis(rule?.commission_basis ?? 'revenue');
     setCommissionScope(rule?.commission_scope ?? 'assigned_only');
     setApplyPpn(rule?.apply_ppn ?? false);
@@ -336,15 +421,25 @@ export function StaffFeesWorkspace({
 
   const handleSaveRule = async () => {
     const staffMember = staffOptionsForRole.find((s) => s.id === ruleStaffId);
+    const effectiveScheme: SalaryScheme =
+      ruleRole === 'marketing' ? 'per_patient_referral' : salaryScheme;
     const parsed = StaffFeeRuleInputSchema.safeParse({
       staff_id: ruleStaffId,
       staff_role: ruleRole,
       staff_name: staffMember?.name ?? editingRule?.staff_name ?? 'Karyawan',
-      salary_scheme: salaryScheme,
-      base_monthly_salary: salaryScheme !== 'monthly_net' ? 0 : baseSalary,
-      allowance_amount: salaryScheme !== 'monthly_net' ? 0 : allowance,
-      treatment_commission_pct: salaryScheme === 'monthly_net' ? 0 : treatmentPct,
-      product_commission_pct: salaryScheme === 'monthly_net' ? 0 : productPct,
+      salary_scheme: effectiveScheme,
+      base_monthly_salary: effectiveScheme !== 'monthly_net' ? 0 : baseSalary,
+      allowance_amount: effectiveScheme !== 'monthly_net' ? 0 : allowance,
+      treatment_commission_pct:
+        effectiveScheme === 'monthly_net' || effectiveScheme === 'per_patient_referral'
+          ? 0
+          : treatmentPct,
+      product_commission_pct:
+        effectiveScheme === 'monthly_net' || effectiveScheme === 'per_patient_referral'
+          ? 0
+          : productPct,
+      patient_referral_fee:
+        effectiveScheme === 'per_patient_referral' ? patientReferralFee : 0,
       commission_basis: commissionBasis,
       commission_scope: commissionScope,
       apply_ppn: applyPpn,
@@ -384,12 +479,22 @@ export function StaffFeesWorkspace({
   const handleApplyRoleDefaults = async () => {
     setBusy(true);
     try {
+      const effectiveBulkScheme: SalaryScheme =
+        bulkRole === 'marketing' ? 'per_patient_referral' : bulkScheme;
       const updated = await getClinicRepository().applyRoleFeeDefaults(role, {
         staffRole: bulkRole,
-        salaryScheme: bulkScheme,
-        baseMonthlySalary: bulkScheme !== 'monthly_net' ? 0 : bulkBaseSalary,
-        treatmentPct: bulkScheme === 'monthly_net' ? 0 : bulkTrtPct,
-        productPct: bulkScheme === 'monthly_net' ? 0 : bulkProdPct,
+        salaryScheme: effectiveBulkScheme,
+        baseMonthlySalary: effectiveBulkScheme !== 'monthly_net' ? 0 : bulkBaseSalary,
+        treatmentPct:
+          effectiveBulkScheme === 'monthly_net' || effectiveBulkScheme === 'per_patient_referral'
+            ? 0
+            : bulkTrtPct,
+        productPct:
+          effectiveBulkScheme === 'monthly_net' || effectiveBulkScheme === 'per_patient_referral'
+            ? 0
+            : bulkProdPct,
+        patientReferralFee:
+          effectiveBulkScheme === 'per_patient_referral' ? bulkPatientFee : 0,
         commissionBasis: bulkBasis,
         commissionScope: bulkScope,
         applyPpn: bulkApplyPpn,
@@ -446,6 +551,9 @@ export function StaffFeesWorkspace({
         product_sales_base: row.productSalesBase,
         product_commission_pct: row.productCommissionPct,
         product_commission_amount: row.productCommissionAmount,
+        referral_patient_count: row.referralPatientCount,
+        patient_referral_fee: row.patientReferralFee,
+        referral_fee_amount: row.referralFeeAmount,
         gross_payout: row.grossFee,
         ppn_pct: row.ppnPct,
         ppn_amount: row.ppnAmount,
@@ -505,16 +613,19 @@ export function StaffFeesWorkspace({
   const buildSummaryExportPayload = (): ReportExportPayload => {
     const roleDesc =
       roleFilter === 'ALL'
-        ? 'Semua Karyawan (Dokter, Perawat, Admin)'
+        ? 'Semua Karyawan (Dokter, Perawat, Admin, Marketing)'
         : ROLE_BADGE_LABEL[roleFilter];
     return {
       title: 'Laporan Rekapitulasi Fee & Penggajian Karyawan',
-      subtitle: 'Rincian gaji pokok net, tunjangan, serta komisi persentase treatment dan produk',
+      subtitle: 'Rincian gaji pokok, komisi treatment/produk, dan fee referral pasien',
       reportCode: `FEE-REKAP-${todayWib.replace(/-/g, '')}`,
-      purpose: `Menyajikan perhitungan resmi remunerasi karyawan (${roleDesc}) untuk periode ${periodLabel} dengan mode ${periodDetail}, sebagai dasar pembayaran slip akhir bulan dan evaluasi beban SDM klinik.`,
+      purpose: `Rekapitulasi fee karyawan (${roleDesc}) periode ${periodLabel} (${periodDetail}).`,
       periodLabel,
       periodDetail,
-      doctorLabel: role === 'doctor' ? (visibleRows[0]?.staffName ?? 'Dokter') : roleDesc,
+      doctorLabel:
+        role === 'doctor' || role === 'nurse' || role === 'marketing'
+          ? (visibleRows[0]?.staffName ?? ROLE_BADGE_LABEL[role])
+          : roleDesc,
       paymentMethodLabel: 'Transfer Payroll / Kas Klinik',
       scopeSummary: `${visibleRows.length} karyawan • Total fee ${formatIDR(visibleTotals.total)}`,
       preparedBy: `${preparedByName ?? 'Admin Klinik'} (${role.toUpperCase()})`,
@@ -590,7 +701,11 @@ export function StaffFeesWorkspace({
         ? row.creditedItems.map((it) => [
             it.invoiceNumber,
             formatDateTimeWIB(it.transactionDatetime),
-            it.itemType === 'treatment' ? 'Treatment' : 'Produk/Obat',
+            it.itemType === 'treatment'
+              ? 'Treatment'
+              : it.itemType === 'referral'
+                ? 'Referral Pasien'
+                : 'Produk/Obat',
             it.itemName,
             String(it.qty),
             formatIDR(it.basisAmount),
@@ -704,7 +819,7 @@ export function StaffFeesWorkspace({
             <option value="prorated">Gaji Prorata Hari</option>
           </select>
 
-          {role !== 'doctor' && (
+          {isPrivileged && (
             <select
               aria-label="Filter jabatan"
               value={roleFilter}
@@ -715,6 +830,7 @@ export function StaffFeesWorkspace({
               <option value="doctor">Dokter</option>
               <option value="nurse">Perawat</option>
               <option value="admin">Admin</option>
+              <option value="marketing">Marketing</option>
             </select>
           )}
         </div>
@@ -891,18 +1007,28 @@ export function StaffFeesWorkspace({
               },
               {
                 key: 'prod',
-                header: 'Komisi Obat/Produk',
+                header: 'Produk / Referral',
                 align: 'right',
-                render: (r) => (
-                  <div className="text-right">
-                    <span className="tabular-nums font-medium">
-                      {formatIDR(r.productCommissionAmount)}
-                    </span>
-                    <p className="text-[10px] text-ink-muted tabular-nums">
-                      {r.productCommissionPct}% • {formatIDR(r.productSalesBase)}
-                    </p>
-                  </div>
-                ),
+                render: (r) =>
+                  r.salaryScheme === 'per_patient_referral' ? (
+                    <div className="text-right">
+                      <span className="tabular-nums font-medium text-accent">
+                        {formatIDR(r.referralFeeAmount)}
+                      </span>
+                      <p className="text-[10px] text-ink-muted tabular-nums">
+                        {r.referralPatientCount} pasien × {formatIDR(r.patientReferralFee)}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="text-right">
+                      <span className="tabular-nums font-medium">
+                        {formatIDR(r.productCommissionAmount)}
+                      </span>
+                      <p className="text-[10px] text-ink-muted tabular-nums">
+                        {r.productCommissionPct}% • {formatIDR(r.productSalesBase)}
+                      </p>
+                    </div>
+                  ),
               },
               {
                 key: 'total',
@@ -962,14 +1088,9 @@ export function StaffFeesWorkspace({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <SlidersHorizontal className="h-4 w-4 text-accent" />
-                  <div>
-                    <h2 className="font-display text-lg font-semibold text-ink-primary">
-                      Atur Persentase Komisi Default per Jabatan (Admin / Superuser)
-                    </h2>
-                    <p className="text-xs text-ink-muted">
-                      Terapkan aturan persentase treatment &amp; produk secara serentak ke seluruh Dokter, Perawat, atau Admin
-                    </p>
-                  </div>
+                  <h2 className="font-display text-lg font-semibold text-ink-primary">
+                    Pengaturan Default per Jabatan
+                  </h2>
                 </div>
               </div>
 
@@ -977,29 +1098,49 @@ export function StaffFeesWorkspace({
                 <Field label="Target Jabatan">
                   <SelectInput
                     value={bulkRole}
-                    onChange={(e) => setBulkRole(e.target.value as StaffFeeRole)}
+                    onChange={(e) => {
+                      const next = e.target.value as StaffFeeRole;
+                      setBulkRole(next);
+                      if (next === 'marketing') {
+                        setBulkScheme('per_patient_referral');
+                      } else if (bulkScheme === 'per_patient_referral') {
+                        setBulkScheme('commission_only');
+                      }
+                    }}
                   >
                     <option value="doctor">Seluruh Dokter</option>
                     <option value="nurse">Seluruh Perawat</option>
                     <option value="admin">Seluruh Admin</option>
+                    <option value="marketing">Seluruh Marketing</option>
                   </SelectInput>
                 </Field>
                 <Field label="Skema Default">
                   <SelectInput
-                    value={bulkScheme}
+                    value={bulkRole === 'marketing' ? 'per_patient_referral' : bulkScheme}
+                    disabled={bulkRole === 'marketing'}
                     onChange={(e) => setBulkScheme(e.target.value as SalaryScheme)}
                   >
                     <option value="commission_only">Persentase (%) Penjualan</option>
                     <option value="monthly_net">Gaji Net per Bulan</option>
+                    <option value="per_patient_referral">Fee per Pasien (Closed Bill)</option>
                   </SelectInput>
                 </Field>
-                <Field label="Jumlah Gaji Net / Bln">
-                  <CurrencyInput
-                    value={bulkScheme !== 'monthly_net' ? 0 : bulkBaseSalary}
-                    disabled={bulkScheme !== 'monthly_net'}
-                    onChange={setBulkBaseSalary}
-                  />
-                </Field>
+                {bulkRole === 'marketing' ? (
+                  <Field label="Fee per Pasien (IDR)">
+                    <CurrencyInput
+                      value={bulkPatientFee}
+                      onChange={setBulkPatientFee}
+                    />
+                  </Field>
+                ) : (
+                  <Field label="Jumlah Gaji Net / Bln">
+                    <CurrencyInput
+                      value={bulkScheme !== 'monthly_net' ? 0 : bulkBaseSalary}
+                      disabled={bulkScheme !== 'monthly_net'}
+                      onChange={setBulkBaseSalary}
+                    />
+                  </Field>
+                )}
                 <Field label="Basis Perhitungan">
                   <SelectInput
                     value={bulkBasis}
@@ -1157,11 +1298,17 @@ export function StaffFeesWorkspace({
               },
               {
                 key: 'pct',
-                header: 'Komisi % & Pajak',
+                header: 'Komisi / Fee & Pajak',
                 align: 'right',
                 render: (r) => (
                   <div className="text-right tabular-nums text-xs">
-                    <p>Treatment: {r.treatment_commission_pct}% • Produk: {r.product_commission_pct}%</p>
+                    {r.salary_scheme === 'per_patient_referral' ? (
+                      <p>{formatIDR(r.patient_referral_fee)} / pasien</p>
+                    ) : (
+                      <p>
+                        Treatment: {r.treatment_commission_pct}% • Produk: {r.product_commission_pct}%
+                      </p>
+                    )}
                     <p className="text-[10px] text-ink-muted">
                       {r.apply_ppn ? `PPN ${r.ppn_pct}%` : 'PPN Off'} •{' '}
                       {r.apply_pph ? `PPh ${r.pph_pct}%` : 'PPh Off'}
@@ -1244,7 +1391,9 @@ export function StaffFeesWorkspace({
                   <div className="text-right text-[11px] tabular-nums">
                     <p>Gaji+Tunj: {formatIDR(p.base_salary_paid + p.allowance_paid)}</p>
                     <p className="text-ink-muted">
-                      Komisi: {formatIDR(p.treatment_commission_amount + p.product_commission_amount)}
+                      {p.salary_scheme === 'per_patient_referral'
+                        ? `Referral (${p.referral_patient_count} pasien): ${formatIDR(p.referral_fee_amount)}`
+                        : `Komisi: ${formatIDR(p.treatment_commission_amount + p.product_commission_amount)}`}
                     </p>
                   </div>
                 ),
@@ -1407,22 +1556,45 @@ export function StaffFeesWorkspace({
                   {formatIDR(slipPreview.allowanceAmount)}
                 </p>
               </div>
-              <div className="rounded-xl border border-hairline bg-subtle/40 p-3">
-                <p className="text-[10px] uppercase tracking-wider text-ink-muted">
-                  Komisi Treatment ({slipPreview.treatmentCommissionPct}%)
-                </p>
-                <p className="font-semibold tabular-nums mt-1 text-accent">
-                  {formatIDR(slipPreview.treatmentCommissionAmount)}
-                </p>
-              </div>
-              <div className="rounded-xl border border-hairline bg-subtle/40 p-3">
-                <p className="text-[10px] uppercase tracking-wider text-ink-muted">
-                  Komisi Produk ({slipPreview.productCommissionPct}%)
-                </p>
-                <p className="font-semibold tabular-nums mt-1 text-emerald-700 dark:text-emerald-400">
-                  {formatIDR(slipPreview.productCommissionAmount)}
-                </p>
-              </div>
+              {slipPreview.salaryScheme === 'per_patient_referral' ? (
+                <>
+                  <div className="rounded-xl border border-hairline bg-subtle/40 p-3">
+                    <p className="text-[10px] uppercase tracking-wider text-ink-muted">
+                      Pasien Closed Bill
+                    </p>
+                    <p className="font-semibold tabular-nums mt-1 text-accent">
+                      {slipPreview.referralPatientCount} pasien
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-hairline bg-subtle/40 p-3">
+                    <p className="text-[10px] uppercase tracking-wider text-ink-muted">
+                      Total Fee Referral
+                    </p>
+                    <p className="font-semibold tabular-nums mt-1 text-emerald-700 dark:text-emerald-400">
+                      {formatIDR(slipPreview.referralFeeAmount)}
+                    </p>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="rounded-xl border border-hairline bg-subtle/40 p-3">
+                    <p className="text-[10px] uppercase tracking-wider text-ink-muted">
+                      Komisi Treatment ({slipPreview.treatmentCommissionPct}%)
+                    </p>
+                    <p className="font-semibold tabular-nums mt-1 text-accent">
+                      {formatIDR(slipPreview.treatmentCommissionAmount)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-hairline bg-subtle/40 p-3">
+                    <p className="text-[10px] uppercase tracking-wider text-ink-muted">
+                      Komisi Produk ({slipPreview.productCommissionPct}%)
+                    </p>
+                    <p className="font-semibold tabular-nums mt-1 text-emerald-700 dark:text-emerald-400">
+                      {formatIDR(slipPreview.productCommissionAmount)}
+                    </p>
+                  </div>
+                </>
+              )}
             </div>
 
             <div className="rounded-xl border border-accent/35 bg-accent-soft/40 px-4 py-3 space-y-1.5">
@@ -1653,13 +1825,27 @@ export function StaffFeesWorkspace({
                   const next = e.target.value as StaffFeeRole;
                   setRuleRole(next);
                   const first =
-                    next === 'doctor' ? doctors[0] : next === 'nurse' ? nurses[0] : admins[0];
+                    next === 'doctor'
+                      ? doctors[0]
+                      : next === 'nurse'
+                        ? nurses[0]
+                        : next === 'marketing'
+                          ? marketers[0]
+                          : admins[0];
                   setRuleStaffId(first?.id ?? '');
+                  if (next === 'marketing') {
+                    setSalaryScheme('per_patient_referral');
+                    const mkt = marketers.find((m) => m.id === first?.id);
+                    setPatientReferralFee(mkt?.default_patient_fee ?? 100000);
+                  } else if (salaryScheme === 'per_patient_referral') {
+                    setSalaryScheme('commission_only');
+                  }
                 }}
               >
                 <option value="doctor">Dokter</option>
                 <option value="nurse">Perawat</option>
                 <option value="admin">Admin</option>
+                <option value="marketing">Marketing</option>
               </SelectInput>
             </Field>
             <Field label="Nama Karyawan" required>
@@ -1679,36 +1865,41 @@ export function StaffFeesWorkspace({
 
           <Field label="Sistem Penggajian" required>
             <SelectInput
-              value={salaryScheme}
+              value={ruleRole === 'marketing' ? 'per_patient_referral' : salaryScheme}
+              disabled={ruleRole === 'marketing'}
               onChange={(e) => setSalaryScheme(e.target.value as SalaryScheme)}
             >
-              <option value="monthly_net">Gaji Net per Bulan (Persentase Nonaktif)</option>
-              <option value="commission_only">Persentase (%) Treatment &amp; Produk Atas Nama (Gaji Net Nonaktif)</option>
+              <option value="monthly_net">Gaji Net per Bulan</option>
+              <option value="commission_only">Persentase (%) Treatment &amp; Produk</option>
+              <option value="per_patient_referral">Fee per Pasien (Closed Bill)</option>
             </SelectInput>
           </Field>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Field
-              label="Jumlah Gaji Net / Bulan (IDR)"
-              hint={salaryScheme !== 'monthly_net' ? 'Nonaktif: gaji dihitung dari % penjualan atas nama' : undefined}
-            >
+          {ruleRole === 'marketing' || salaryScheme === 'per_patient_referral' ? (
+            <Field label="Tarif Fee per Pasien Closed Bill (IDR)" required>
               <CurrencyInput
-                value={salaryScheme !== 'monthly_net' ? 0 : baseSalary}
-                disabled={salaryScheme !== 'monthly_net'}
-                onChange={setBaseSalary}
+                value={patientReferralFee}
+                onChange={setPatientReferralFee}
               />
             </Field>
-            <Field
-              label="Tunjangan Tetap / Bulan (IDR)"
-              hint={salaryScheme !== 'monthly_net' ? 'Nonaktif selain skema Gaji Net per Bulan' : undefined}
-            >
-              <CurrencyInput
-                value={salaryScheme !== 'monthly_net' ? 0 : allowance}
-                disabled={salaryScheme !== 'monthly_net'}
-                onChange={setAllowance}
-              />
-            </Field>
-          </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field label="Jumlah Gaji Net / Bulan (IDR)">
+                <CurrencyInput
+                  value={salaryScheme !== 'monthly_net' ? 0 : baseSalary}
+                  disabled={salaryScheme !== 'monthly_net'}
+                  onChange={setBaseSalary}
+                />
+              </Field>
+              <Field label="Tunjangan Tetap / Bulan (IDR)">
+                <CurrencyInput
+                  value={salaryScheme !== 'monthly_net' ? 0 : allowance}
+                  disabled={salaryScheme !== 'monthly_net'}
+                  onChange={setAllowance}
+                />
+              </Field>
+            </div>
+          )}
 
           <div className="space-y-3 rounded-xl border border-hairline bg-subtle/30 p-3.5">
             <div className="flex items-center justify-between gap-2">
@@ -1836,8 +2027,7 @@ export function StaffFeesWorkspace({
 
       <ConfirmDialog
         open={confirmSaveRule}
-        title="Simpan Aturan Fee Karyawan?"
-        description="Perubahan skema gaji net dan persentase langsung memperbarui proyeksi slip karyawan."
+        title="Simpan Aturan Fee?"
         loading={busy}
         onConfirm={handleSaveRule}
         onCancel={() => setConfirmSaveRule(false)}
@@ -1846,7 +2036,6 @@ export function StaffFeesWorkspace({
       <ConfirmDialog
         open={confirmBulk}
         title={`Terapkan ke Seluruh ${ROLE_BADGE_LABEL[bulkRole]}?`}
-        description={`Semua ${ROLE_BADGE_LABEL[bulkRole]} aktif akan diperbarui menjadi komisi ${bulkTrtPct}% Treatment dan ${bulkProdPct}% Obat/Produk.`}
         loading={busy}
         onConfirm={handleApplyRoleDefaults}
         onCancel={() => setConfirmBulk(false)}

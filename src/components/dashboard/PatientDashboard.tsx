@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { CalendarPlus, FileText, Sparkles } from 'lucide-react';
+import { CalendarPlus, FileText } from 'lucide-react';
 import type { PatientDetail, TransactionRecord } from '@/lib/schemas';
 import type { AppointmentEnriched } from '@/types/database';
 import { formatIDR } from '@/lib/utils/currency';
@@ -32,7 +32,7 @@ export function PatientDashboard({
         .filter(
           (a) =>
             a.appointment_date >= today &&
-            ['booked', 'checked_in', 'in_treatment'].includes(a.status),
+            ['booked', 'checked_in', 'in_treatment', 'awaiting_payment'].includes(a.status),
         )
         .sort((a, b) =>
           `${a.appointment_date} ${a.start_time}`.localeCompare(
@@ -128,12 +128,9 @@ export function PatientDashboard({
       {/* Patient Treatment & Invoice History */}
       <div className="bg-surface border border-hairline rounded-2xl overflow-hidden">
         <div className="px-6 py-4 border-b border-hairline flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-accent" />
-            <h2 className="font-display text-xl font-semibold">
-              Riwayat Treatment &amp; Transaksi Pribadi
-            </h2>
-          </div>
+          <h2 className="font-display text-xl font-semibold">
+            Riwayat Treatment &amp; Transaksi
+          </h2>
           {patient && <Badge tone="neutral">{patient.mr_number}</Badge>}
         </div>
         <div className="divide-y divide-hairline">

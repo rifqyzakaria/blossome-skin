@@ -381,7 +381,6 @@ export function TreatmentsMaster({
       <ConfirmDialog
         open={confirmSave}
         title={editing ? 'Simpan Perubahan Treatment?' : 'Tambah Treatment Baru?'}
-        description="Tarif treatment berlaku untuk order baru tanpa mengubah snapshot transaksi lama."
         loading={busy}
         onConfirm={handleSave}
         onCancel={() => setConfirmSave(false)}

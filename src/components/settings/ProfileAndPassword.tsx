@@ -195,13 +195,28 @@ export function ProfileAndPassword({
           <div className="px-6 py-4 border-b border-hairline flex items-center gap-2">
             <KeyRound className="h-4 w-4 text-accent" />
             <h2 className="font-display text-xl font-semibold">
-              Ubah Password Akun Sendiri
+              Akun &amp; Password
             </h2>
           </div>
           <div className="p-6 space-y-4">
-            <p className="text-xs text-ink-secondary">
-              Gunakan minimal 8 karakter dengan kombinasi huruf kapital dan angka.
-            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl bg-subtle/60 border border-hairline p-3.5 text-xs">
+              <div>
+                <p className="text-ink-muted">Username</p>
+                <p className="font-semibold mt-0.5">
+                  {profile.username ? `@${profile.username}` : '-'}
+                </p>
+              </div>
+              <div>
+                <p className="text-ink-muted">Email</p>
+                <p className="font-semibold mt-0.5 truncate">{profile.email}</p>
+              </div>
+              <div>
+                <p className="text-ink-muted">No. HP</p>
+                <p className="font-semibold mt-0.5 tabular-nums">
+                  {profile.phone || '-'}
+                </p>
+              </div>
+            </div>
             <Field label="Password Saat Ini" required>
               <TextInput
                 type="password"
@@ -236,13 +251,10 @@ export function ProfileAndPassword({
           <div className="px-6 py-4 border-b border-hairline flex items-center gap-2">
             <ShieldAlert className="h-4 w-4 text-accent" />
             <h2 className="font-display text-xl font-semibold">
-              Reset Password Akun Mana Pun (Superuser)
+              Reset Password Akun
             </h2>
           </div>
           <div className="p-6 space-y-4">
-            <p className="text-xs text-ink-secondary">
-              Khusus Superuser untuk pemulihan akses akun Admin, Dokter, atau Pasien.
-            </p>
             <Field label="Pilih Akun Pengguna" required>
               <SelectInput
                 value={targetUserId}
@@ -284,8 +296,7 @@ export function ProfileAndPassword({
 
       <ConfirmDialog
         open={confirmProfile}
-        title="Simpan Profil Pribadi?"
-        description="Perubahan biodata pasien akan diperbarui di seluruh rekam medis klinik."
+        title="Simpan Profil?"
         loading={busy}
         onConfirm={handleSavePatientProfile}
         onCancel={() => setConfirmProfile(false)}
@@ -293,8 +304,7 @@ export function ProfileAndPassword({
 
       <ConfirmDialog
         open={confirmOwnPwd}
-        title="Konfirmasi Perubahan Password"
-        description="Password akun Anda akan diperbarui. Pastikan Anda mengingat password baru."
+        title="Ubah Password?"
         loading={busy}
         onConfirm={handleChangeOwnPassword}
         onCancel={() => setConfirmOwnPwd(false)}
@@ -302,8 +312,7 @@ export function ProfileAndPassword({
 
       <ConfirmDialog
         open={confirmSuReset}
-        title="Reset Password Akun Pengguna?"
-        description="Aksi ini mengganti password akun target secara langsung."
+        title="Reset Password Akun?"
         variant="danger"
         summary={
           targetUser

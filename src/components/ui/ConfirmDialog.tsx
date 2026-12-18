@@ -14,7 +14,7 @@ export interface ConfirmSummaryRow {
 interface ConfirmDialogProps {
   open: boolean;
   title: string;
-  description: string;
+  description?: string;
   summary?: ConfirmSummaryRow[];
   confirmLabel?: string;
   cancelLabel?: string;
@@ -76,9 +76,11 @@ export function ConfirmDialog({
               >
                 {title}
               </h3>
-              <p className="text-sm text-ink-secondary leading-relaxed">
-                {description}
-              </p>
+              {description ? (
+                <p className="text-sm text-ink-secondary leading-relaxed">
+                  {description}
+                </p>
+              ) : null}
             </div>
           </div>
 

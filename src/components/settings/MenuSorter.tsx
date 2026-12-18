@@ -73,10 +73,6 @@ export function MenuSorter() {
       </div>
 
       <div className="p-6 space-y-4">
-        <p className="text-xs text-ink-secondary">
-          Atur urutan menu sidebar sesuai alur kerja Anda. Perubahan langsung tersinkronisasi.
-        </p>
-
         <div className="divide-y divide-hairline border border-hairline rounded-xl overflow-hidden">
           {order.map((key, idx) => (
             <div

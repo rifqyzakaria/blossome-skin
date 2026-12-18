@@ -9,6 +9,7 @@ import {
   DoctorScheduleInputSchema,
   FinalizeTransactionInputSchema,
   LoginSchema,
+  MarketingInputSchema,
   MenuOrderSchema,
   NurseInputSchema,
   PatientInputSchema,
@@ -33,6 +34,7 @@ import {
   type BhpItem,
   type CashflowLedgerEntry,
   type ChangePasswordInput,
+  type ClinicNotification,
   type CommissionBasis,
   type CommissionScope,
   type CreateBookingInput,
@@ -41,6 +43,8 @@ import {
   type DoctorSchedule,
   type DoctorScheduleInput,
   type FinalizeTransactionInput,
+  type MarketingDetail,
+  type MarketingInput,
   type MenuKey,
   type NurseDetail,
   type NurseInput,
@@ -78,6 +82,11 @@ import {
 } from '@/lib/utils/currency';
 import { generateTimeSlots } from '@/lib/utils/date';
 import {
+  buildDefaultUsername,
+  normalizePhone,
+  normalizeUsername,
+} from '@/lib/utils/identifier';
+import {
   generateBookingCode,
   generateInvoiceNumber,
   generateMrNumber,
@@ -95,7 +104,7 @@ const SESSION_KEY = 'blossome_clinic_session_user_v2';
 const CHANNEL_NAME = 'blossome_clinic_realtime';
 const DEFAULT_THEME: ThemeConfig = { mode: 'light', accent: 'champagne' };
 
-/** Ensures strict separation between monthly net salary and percentage commission schemes. */
+/** Ensures strict separation between monthly net salary, percentage commission, and per-patient referral schemes. */
 function enforceStaffFeeSchemeConstraints<
   T extends {
     salary_scheme: SalaryScheme;
@@ -103,15 +112,18 @@ function enforceStaffFeeSchemeConstraints<
     allowance_amount: number;
     treatment_commission_pct: number;
     product_commission_pct: number;
+    patient_referral_fee?: number;
   },
 >(rule: T): T {
   const isMonthlyNet = rule.salary_scheme === 'monthly_net';
+  const isReferral = rule.salary_scheme === 'per_patient_referral';
   return {
     ...rule,
     base_monthly_salary: isMonthlyNet ? rule.base_monthly_salary : 0,
     allowance_amount: isMonthlyNet ? rule.allowance_amount : 0,
-    treatment_commission_pct: isMonthlyNet ? 0 : rule.treatment_commission_pct,
-    product_commission_pct: isMonthlyNet ? 0 : rule.product_commission_pct,
+    treatment_commission_pct: isMonthlyNet || isReferral ? 0 : rule.treatment_commission_pct,
+    product_commission_pct: isMonthlyNet || isReferral ? 0 : rule.product_commission_pct,
+    patient_referral_fee: isReferral ? (rule.patient_referral_fee ?? 0) : 0,
   };
 }
 
@@ -217,6 +229,7 @@ export type ClinicTableEvent =
   | 'staff_fees'
   | 'products'
   | 'bhp_items'
+  | 'notifications'
   | 'master'
   | 'settings';
 
@@ -296,7 +309,7 @@ function createId(): string {
 export interface ClinicRepository {
   getMode(): 'supabase' | 'demo';
   getCurrentSession(): Promise<ClinicSessionState>;
-  login(email: string, password: string): Promise<ClinicSessionState>;
+  login(identifier: string, password: string): Promise<ClinicSessionState>;
   logout(): Promise<void>;
   resetDemoData(): Promise<void>;
   listVisibleUsers(requesterRole: UserRole): Promise<UserProfile[]>;
@@ -331,6 +344,10 @@ export interface ClinicRepository {
   listNurses(): Promise<NurseDetail[]>;
   saveNurse(input: NurseInput, id?: string): Promise<NurseDetail>;
   deleteNurse(id: string): Promise<void>;
+
+  listMarketers(): Promise<MarketingDetail[]>;
+  saveMarketer(input: MarketingInput, id?: string): Promise<MarketingDetail>;
+  deleteMarketer(id: string): Promise<void>;
 
   listPatients(): Promise<PatientDetail[]>;
   savePatient(input: PatientInput, id?: string): Promise<PatientDetail>;
@@ -379,7 +396,13 @@ export interface ClinicRepository {
     session: ClinicSessionState,
     appointmentId: string,
     status: AppointmentStatus,
+    options?: { nurseId?: string | null },
   ): Promise<Appointment>;
+
+  // Notifications
+  listNotificationsForSession(session: ClinicSessionState): Promise<ClinicNotification[]>;
+  markNotificationRead(id: string): Promise<void>;
+  markAllNotificationsRead(session: ClinicSessionState): Promise<void>;
 
   // Transactions, Cashflow & Audit
   listTransactionsForRole(session: ClinicSessionState): Promise<TransactionRecord[]>;
@@ -407,6 +430,7 @@ export interface ClinicRepository {
       baseMonthlySalary?: number;
       treatmentPct: number;
       productPct: number;
+      patientReferralFee?: number;
       commissionBasis?: CommissionBasis;
       commissionScope?: CommissionScope;
       applyPpn?: boolean;
@@ -472,6 +496,12 @@ export class LocalDemoClinicRepository implements ClinicRepository {
     if (!Array.isArray(raw.nurses)) {
       raw.nurses = seed.nurses;
     }
+    if (!Array.isArray(raw.marketers)) {
+      raw.marketers = seed.marketers;
+    }
+    if (!Array.isArray(raw.notifications)) {
+      raw.notifications = seed.notifications;
+    }
     if (!Array.isArray(raw.staff_fee_rules)) {
       raw.staff_fee_rules = seed.staff_fee_rules;
     }
@@ -498,6 +528,8 @@ export class LocalDemoClinicRepository implements ClinicRepository {
 
     raw.staff_fee_rules = raw.staff_fee_rules.map((r) => ({
       ...r,
+      patient_referral_fee:
+        typeof r.patient_referral_fee === 'number' ? r.patient_referral_fee : 0,
       apply_ppn: typeof r.apply_ppn === 'boolean' ? r.apply_ppn : false,
       ppn_pct: typeof r.ppn_pct === 'number' ? r.ppn_pct : 0,
       apply_pph: typeof r.apply_pph === 'boolean' ? r.apply_pph : false,
@@ -506,11 +538,30 @@ export class LocalDemoClinicRepository implements ClinicRepository {
 
     raw.staff_fee_payouts = raw.staff_fee_payouts.map((p) => ({
       ...p,
+      referral_patient_count:
+        typeof p.referral_patient_count === 'number' ? p.referral_patient_count : 0,
+      patient_referral_fee:
+        typeof p.patient_referral_fee === 'number' ? p.patient_referral_fee : 0,
+      referral_fee_amount:
+        typeof p.referral_fee_amount === 'number' ? p.referral_fee_amount : 0,
       gross_payout: typeof p.gross_payout === 'number' ? p.gross_payout : p.total_payout,
       ppn_pct: typeof p.ppn_pct === 'number' ? p.ppn_pct : 0,
       ppn_amount: typeof p.ppn_amount === 'number' ? p.ppn_amount : 0,
       pph_pct: typeof p.pph_pct === 'number' ? p.pph_pct : 0,
       pph_amount: typeof p.pph_amount === 'number' ? p.pph_amount : 0,
+    }));
+
+    raw.patients = (raw.patients ?? []).map((p) => ({
+      ...p,
+      referred_by_marketing_id: p.referred_by_marketing_id ?? null,
+    }));
+
+    raw.appointments = (raw.appointments ?? []).map((a) => ({
+      ...a,
+      nurse_id: a.nurse_id ?? null,
+      started_at: a.started_at ?? null,
+      treatment_completed_at: a.treatment_completed_at ?? null,
+      closed_at: a.closed_at ?? null,
     }));
 
     raw.transactions = raw.transactions.map((tx) => {
@@ -542,6 +593,7 @@ export class LocalDemoClinicRepository implements ClinicRepository {
         ...tx,
         nurse_id: txHeader.nurse_id,
         handled_by_admin_id: txHeader.handled_by_admin_id,
+        marketing_id: tx.marketing_id ?? null,
         item_cost_total:
           typeof tx.item_cost_total === 'number'
             ? tx.item_cost_total
@@ -550,15 +602,25 @@ export class LocalDemoClinicRepository implements ClinicRepository {
       };
     });
 
+    const seedProfileMap = new Map(seed.profiles.map((sp) => [sp.id, sp]));
     raw.profiles = raw.profiles.map((p) => {
+      const seedProf = seedProfileMap.get(p.id);
       const nextMenu = Array.isArray(p.menu_order) ? [...p.menu_order] : [...DEFAULT_MENU];
-      if (p.role !== 'patient' && !nextMenu.includes('staff_fees')) {
+      if (p.role !== 'patient' && p.role !== 'nurse' && !nextMenu.includes('staff_fees')) {
         const reportsIdx = nextMenu.indexOf('reports');
         if (reportsIdx >= 0) nextMenu.splice(reportsIdx, 0, 'staff_fees');
         else nextMenu.push('staff_fees');
       }
       return {
         ...p,
+        username:
+          typeof p.username === 'string' && p.username.length > 0
+            ? p.username
+            : (seedProf?.username ?? buildDefaultUsername(p.email, p.full_name)),
+        phone:
+          typeof p.phone === 'string' && p.phone.length > 0
+            ? p.phone
+            : (seedProf?.phone ?? ''),
         address: typeof p.address === 'string' && p.address.length > 0 ? p.address : (seedAddressMap.get(p.id) ?? ''),
         menu_order: nextMenu,
       };
@@ -689,13 +751,21 @@ export class LocalDemoClinicRepository implements ClinicRepository {
     isActive: boolean,
     now: string,
     address = '',
+    phone = '',
+    username?: string,
   ): string {
     const userId = createId();
+    const resolvedUsername =
+      username && username.trim().length > 0
+        ? normalizeUsername(username)
+        : buildDefaultUsername(email, fullName);
     state.profiles.push({
       id: userId,
       auth_user_id: createId(),
       full_name: fullName,
+      username: resolvedUsername,
       email,
+      phone: phone ? normalizePhone(phone) : '',
       address,
       role,
       is_hidden: false,
@@ -703,7 +773,11 @@ export class LocalDemoClinicRepository implements ClinicRepository {
       menu_order:
         role === 'patient'
           ? ['dashboard', 'appointment', 'transaction', 'settings']
-          : [...DEFAULT_MENU],
+          : role === 'nurse'
+            ? ['dashboard', 'appointment', 'staff_fees', 'settings']
+            : role === 'marketing'
+              ? ['dashboard', 'appointment', 'transaction', 'staff_fees', 'master', 'settings']
+              : [...DEFAULT_MENU],
       is_active: isActive,
       created_at: now,
       updated_at: now,
@@ -753,7 +827,7 @@ export class LocalDemoClinicRepository implements ClinicRepository {
     return created;
   }
 
-  private deleteById<K extends 'doctors' | 'admins' | 'nurses' | 'patients' | 'treatment_categories' | 'treatments' | 'product_categories' | 'products' | 'bhp_items' | 'additional_fee_types' | 'staff_fee_rules' | 'staff_fee_payouts'>(
+  private deleteById<K extends 'doctors' | 'admins' | 'nurses' | 'marketers' | 'patients' | 'treatment_categories' | 'treatments' | 'product_categories' | 'products' | 'bhp_items' | 'additional_fee_types' | 'staff_fee_rules' | 'staff_fee_payouts'>(
     key: K,
     id: string,
     eventTable: ClinicTableEvent,
@@ -780,17 +854,39 @@ export class LocalDemoClinicRepository implements ClinicRepository {
     const state = this.readState();
     const userId = this.getSessionUserId();
     if (!userId) {
-      return { profile: null, doctorDetail: null, patientDetail: null, adminDetail: null, mode: 'demo' };
+      return {
+        profile: null,
+        doctorDetail: null,
+        nurseDetail: null,
+        marketingDetail: null,
+        patientDetail: null,
+        adminDetail: null,
+        mode: 'demo',
+      };
     }
     const profile = state.profiles.find((p) => p.id === userId && p.is_active) ?? null;
     if (!profile) {
       this.setSessionUserId(null);
-      return { profile: null, doctorDetail: null, patientDetail: null, adminDetail: null, mode: 'demo' };
+      return {
+        profile: null,
+        doctorDetail: null,
+        nurseDetail: null,
+        marketingDetail: null,
+        patientDetail: null,
+        adminDetail: null,
+        mode: 'demo',
+      };
     }
     return {
       profile,
       doctorDetail:
         profile.role === 'doctor' ? (state.doctors.find((d) => d.user_id === profile.id) ?? null) : null,
+      nurseDetail:
+        profile.role === 'nurse' ? (state.nurses.find((n) => n.user_id === profile.id) ?? null) : null,
+      marketingDetail:
+        profile.role === 'marketing'
+          ? (state.marketers.find((m) => m.user_id === profile.id) ?? null)
+          : null,
       patientDetail:
         profile.role === 'patient' ? (state.patients.find((p) => p.user_id === profile.id) ?? null) : null,
       adminDetail:
@@ -801,15 +897,43 @@ export class LocalDemoClinicRepository implements ClinicRepository {
     };
   }
 
-  async login(email: string, password: string): Promise<ClinicSessionState> {
-    const parsed = LoginSchema.parse({ email: email.trim().toLowerCase(), password });
+  async login(identifier: string, password: string): Promise<ClinicSessionState> {
+    const parsed = LoginSchema.parse({ identifier: identifier.trim(), password });
     const state = this.readState();
-    const cred = state.credentials.find(
-      (c) => c.email.toLowerCase() === parsed.email && c.password === parsed.password,
+    const rawId = parsed.identifier.trim();
+    const lowerId = rawId.toLowerCase();
+    const normalizedPhoneId = normalizePhone(rawId);
+
+    const findPhoneMatch = (profile: UserProfile): boolean => {
+      if (!normalizedPhoneId || normalizedPhoneId.length < 8) return false;
+      if (profile.phone && normalizePhone(profile.phone) === normalizedPhoneId) return true;
+      const doc = state.doctors.find((d) => d.user_id === profile.id);
+      if (doc && normalizePhone(doc.phone) === normalizedPhoneId) return true;
+      const adm = state.admins.find((a) => a.user_id === profile.id);
+      if (adm && normalizePhone(adm.phone) === normalizedPhoneId) return true;
+      const nrs = state.nurses.find((n) => n.user_id === profile.id);
+      if (nrs && normalizePhone(nrs.phone) === normalizedPhoneId) return true;
+      const mkt = state.marketers.find((m) => m.user_id === profile.id);
+      if (mkt && normalizePhone(mkt.phone) === normalizedPhoneId) return true;
+      const pat = state.patients.find((p) => p.user_id === profile.id);
+      if (pat && normalizePhone(pat.phone) === normalizedPhoneId) return true;
+      return false;
+    };
+
+    const profile = state.profiles.find(
+      (p) =>
+        p.email.toLowerCase() === lowerId ||
+        (p.username && p.username.toLowerCase() === lowerId) ||
+        findPhoneMatch(p),
     );
-    if (!cred) throw new Error('Email atau password tidak sesuai.');
-    const profile = state.profiles.find((p) => p.id === cred.user_id);
-    if (!profile || !profile.is_active) throw new Error('Akun tidak aktif atau tidak ditemukan.');
+    if (!profile) {
+      throw new Error('Akun tidak ditemukan. Periksa username, email, atau no. HP.');
+    }
+    const cred = state.credentials.find(
+      (c) => c.user_id === profile.id && c.password === parsed.password,
+    );
+    if (!cred) throw new Error('Username, email, no. HP, atau password tidak sesuai.');
+    if (!profile.is_active) throw new Error('Akun tidak aktif atau tidak ditemukan.');
     this.setSessionUserId(profile.id);
     return this.getCurrentSession();
   }
@@ -864,7 +988,7 @@ export class LocalDemoClinicRepository implements ClinicRepository {
         sip_number: 'SIP-PENDING',
         specialization: 'Estetika Medis',
         competencies: [],
-        phone: '08000000000',
+        phone: profile.phone || '08000000000',
         email: profile.email,
         is_active: profile.is_active,
         created_at: now,
@@ -876,11 +1000,65 @@ export class LocalDemoClinicRepository implements ClinicRepository {
         full_name: profile.full_name,
         position: 'Staf Klinik',
         shift: 'Pagi (08:30 - 16:30 WIB)',
-        phone: '08000000000',
+        phone: profile.phone || '08000000000',
         email: profile.email,
         is_active: profile.is_active,
         created_at: now,
       });
+    } else if (profile.role === 'nurse' && !syncRow(state.nurses.filter((n): n is typeof n & { user_id: string } => Boolean(n.user_id)))) {
+      const existingByEmailIdx = state.nurses.findIndex(
+        (n) => !n.user_id && n.email?.toLowerCase() === profile.email.toLowerCase(),
+      );
+      if (existingByEmailIdx !== -1) {
+        const cur = state.nurses[existingByEmailIdx]!;
+        state.nurses[existingByEmailIdx] = {
+          ...cur,
+          user_id: profile.id,
+          full_name: profile.full_name,
+          phone: profile.phone || cur.phone,
+          is_active: profile.is_active,
+        };
+      } else {
+        state.nurses.push({
+          id: createId(),
+          user_id: profile.id,
+          full_name: profile.full_name,
+          str_number: 'STR-PENDING',
+          shift: 'Pagi (08:30 - 16:30 WIB)',
+          phone: profile.phone || '08000000000',
+          email: profile.email,
+          address: profile.address || '-',
+          is_active: profile.is_active,
+          created_at: now,
+        });
+      }
+    } else if (profile.role === 'marketing' && !syncRow(state.marketers.filter((m): m is typeof m & { user_id: string } => Boolean(m.user_id)))) {
+      const existingByEmailIdx = state.marketers.findIndex(
+        (m) => !m.user_id && m.email?.toLowerCase() === profile.email.toLowerCase(),
+      );
+      if (existingByEmailIdx !== -1) {
+        const cur = state.marketers[existingByEmailIdx]!;
+        state.marketers[existingByEmailIdx] = {
+          ...cur,
+          user_id: profile.id,
+          full_name: profile.full_name,
+          phone: profile.phone || cur.phone,
+          is_active: profile.is_active,
+        };
+      } else {
+        state.marketers.push({
+          id: createId(),
+          user_id: profile.id,
+          full_name: profile.full_name,
+          referral_code: `MKT-${String(state.marketers.length + 1).padStart(3, '0')}`,
+          phone: profile.phone || '08000000000',
+          email: profile.email,
+          address: profile.address || '-',
+          default_patient_fee: 100000,
+          is_active: profile.is_active,
+          created_at: now,
+        });
+      }
     } else if (profile.role === 'patient' && !syncRow(state.patients)) {
       state.patients.push({
         id: createId(),
@@ -889,12 +1067,13 @@ export class LocalDemoClinicRepository implements ClinicRepository {
         full_name: profile.full_name,
         birth_date: '1995-01-01',
         gender: 'P',
-        phone: '08000000000',
+        phone: profile.phone || '08000000000',
         email: profile.email,
         address: profile.address || '-',
         allergies: 'Tidak ada',
         skin_type: 'Normal',
         clinical_notes: '',
+        referred_by_marketing_id: null,
         is_active: profile.is_active,
         created_at: now,
       });
@@ -912,6 +1091,10 @@ export class LocalDemoClinicRepository implements ClinicRepository {
     const parsed = AccountInputSchema.parse(input);
     const email = parsed.email.trim().toLowerCase();
     const fullName = parsed.full_name.trim();
+    const username = parsed.username?.trim()
+      ? normalizeUsername(parsed.username)
+      : buildDefaultUsername(email, fullName);
+    const phone = parsed.phone ? normalizePhone(parsed.phone) : '';
     const address = parsed.address.trim();
 
     if (requesterRole === 'admin' && parsed.role === 'superuser') {
@@ -924,6 +1107,12 @@ export class LocalDemoClinicRepository implements ClinicRepository {
     );
     if (duplicate) {
       throw new Error('Email sudah terdaftar pada akun lain.');
+    }
+    const duplicateUsername = state.profiles.some(
+      (p) => p.username && p.username.toLowerCase() === username && p.id !== id,
+    );
+    if (duplicateUsername) {
+      throw new Error('Username sudah digunakan akun lain.');
     }
 
     const now = new Date().toISOString();
@@ -940,7 +1129,9 @@ export class LocalDemoClinicRepository implements ClinicRepository {
       const updated: UserProfile = {
         ...existing,
         full_name: fullName,
+        username,
         email,
+        phone,
         address,
         role: parsed.role,
         is_hidden: parsed.role === 'superuser',
@@ -975,7 +1166,9 @@ export class LocalDemoClinicRepository implements ClinicRepository {
       id: createId(),
       auth_user_id: createId(),
       full_name: fullName,
+      username,
       email,
+      phone,
       address,
       role: parsed.role,
       is_hidden: parsed.role === 'superuser',
@@ -983,7 +1176,11 @@ export class LocalDemoClinicRepository implements ClinicRepository {
       menu_order:
         parsed.role === 'patient'
           ? ['dashboard', 'appointment', 'transaction', 'settings']
-          : [...DEFAULT_MENU],
+          : parsed.role === 'nurse'
+            ? ['dashboard', 'appointment', 'staff_fees', 'settings']
+            : parsed.role === 'marketing'
+              ? ['dashboard', 'appointment', 'transaction', 'staff_fees', 'master', 'settings']
+              : [...DEFAULT_MENU],
       is_active: parsed.is_active,
       created_at: now,
       updated_at: now,
@@ -1028,6 +1225,8 @@ export class LocalDemoClinicRepository implements ClinicRepository {
     state.credentials = state.credentials.filter((c) => c.user_id !== id);
     state.doctors = state.doctors.filter((d) => d.user_id !== id);
     state.admins = state.admins.filter((a) => a.user_id !== id);
+    state.nurses = state.nurses.filter((n) => n.user_id !== id);
+    state.marketers = state.marketers.filter((m) => m.user_id !== id);
     state.patients = state.patients.filter((p) => p.user_id !== id);
     this.appendAudit(
       state,
@@ -1105,7 +1304,10 @@ export class LocalDemoClinicRepository implements ClinicRepository {
     const canManageRole =
       requesterRole === 'superuser' ||
       (requesterRole === 'admin' &&
-        (permission.role === 'doctor' || permission.role === 'patient'));
+        (permission.role === 'doctor' ||
+          permission.role === 'nurse' ||
+          permission.role === 'marketing' ||
+          permission.role === 'patient'));
     if (!canManageRole) {
       throw new Error('Hanya Superuser yang dapat mengubah matriks RBAC untuk role tersebut.');
     }
@@ -1260,6 +1462,77 @@ export class LocalDemoClinicRepository implements ClinicRepository {
     this.deleteById('nurses', id, 'master');
   }
 
+  async listMarketers(): Promise<MarketingDetail[]> {
+    return [...this.readState().marketers];
+  }
+
+  async saveMarketer(input: MarketingInput, id?: string): Promise<MarketingDetail> {
+    const parsed = MarketingInputSchema.parse(input);
+    const state = this.readState();
+    const now = new Date().toISOString();
+
+    if (id) {
+      const idx = state.marketers.findIndex((m) => m.id === id);
+      const existing = idx !== -1 ? state.marketers[idx] : undefined;
+      if (!existing) throw new Error('Data marketing tidak ditemukan.');
+      const updated: MarketingDetail = {
+        ...existing,
+        ...parsed,
+        user_id: parsed.user_id ?? existing.user_id ?? null,
+        email: parsed.email ?? existing.email ?? '',
+      };
+      state.marketers[idx] = updated;
+      if (updated.user_id) {
+        this.syncProfileSummary(
+          state,
+          updated.user_id,
+          { full_name: parsed.full_name, is_active: parsed.is_active },
+          now,
+        );
+      }
+      this.appendAudit(state, 'marketers_detail', updated.id, 'UPDATE', existing, updated, this.getSessionUserId());
+      this.writeState(state, 'master');
+      return updated;
+    }
+
+    const email =
+      parsed.email && parsed.email.length > 0
+        ? parsed.email
+        : `${parsed.referral_code.toLowerCase()}@marketing.blossome.clinic`;
+    const userId =
+      parsed.user_id ??
+      this.createUserLinkedAccount(
+        state,
+        'marketing',
+        parsed.full_name,
+        email,
+        parsed.is_active,
+        now,
+        parsed.address,
+        parsed.phone,
+      );
+    const created: MarketingDetail = {
+      id: createId(),
+      user_id: userId,
+      full_name: parsed.full_name,
+      referral_code: parsed.referral_code,
+      phone: parsed.phone,
+      email: parsed.email ?? '',
+      address: parsed.address,
+      default_patient_fee: parsed.default_patient_fee,
+      is_active: parsed.is_active,
+      created_at: now,
+    };
+    state.marketers.push(created);
+    this.appendAudit(state, 'marketers_detail', created.id, 'INSERT', null, created, this.getSessionUserId());
+    this.writeState(state, 'master');
+    return created;
+  }
+
+  async deleteMarketer(id: string): Promise<void> {
+    this.deleteById('marketers', id, 'master', true);
+  }
+
   async listPatients(): Promise<PatientDetail[]> {
     return [...this.readState().patients];
   }
@@ -1303,6 +1576,7 @@ export class LocalDemoClinicRepository implements ClinicRepository {
       parsed.is_active,
       now,
       parsed.address,
+      parsed.phone,
     );
     const created: PatientDetail = {
       id: createId(),
@@ -1317,6 +1591,7 @@ export class LocalDemoClinicRepository implements ClinicRepository {
       allergies: parsed.allergies,
       skin_type: parsed.skin_type,
       clinical_notes: parsed.clinical_notes,
+      referred_by_marketing_id: parsed.referred_by_marketing_id ?? null,
       is_active: parsed.is_active,
       created_at: now,
     };
@@ -1628,26 +1903,44 @@ export class LocalDemoClinicRepository implements ClinicRepository {
     } else if (role === 'patient') {
       const patId = session.patientDetail?.id;
       filtered = patId ? filtered.filter((a) => a.patient_id === patId) : [];
+    } else if (role === 'marketing') {
+      const mktId = session.marketingDetail?.id;
+      const myUserId = session.profile.id;
+      const patRefMap = new Map(state.patients.map((p) => [p.id, p.referred_by_marketing_id ?? null]));
+      filtered = filtered.filter(
+        (a) =>
+          (mktId && patRefMap.get(a.patient_id) === mktId) ||
+          a.created_by === myUserId,
+      );
     }
 
     const docMap = new Map(state.doctors.map((d) => [d.id, d]));
+    const nurseMap = new Map(state.nurses.map((n) => [n.id, n]));
+    const mktMap = new Map(state.marketers.map((m) => [m.id, m]));
     const patMap = new Map(state.patients.map((p) => [p.id, p]));
     const trtMap = new Map(state.treatments.map((t) => [t.id, t]));
 
     return filtered
       .map((apt): AppointmentEnriched => {
         const doc = docMap.get(apt.doctor_id);
+        const nurse = apt.nurse_id ? nurseMap.get(apt.nurse_id) : undefined;
         const pat = patMap.get(apt.patient_id);
+        const refMktId = pat?.referred_by_marketing_id ?? null;
+        const mkt = refMktId ? mktMap.get(refMktId) : undefined;
         const trt = apt.treatment_id ? trtMap.get(apt.treatment_id) : undefined;
         return {
           ...apt,
+          nurse_id: apt.nurse_id ?? null,
           doctor_name: doc?.full_name ?? 'Dokter',
           doctor_specialization: doc?.specialization ?? '-',
+          nurse_name: nurse?.full_name ?? null,
           patient_name: pat?.full_name ?? 'Pasien',
           patient_mr_number: pat?.mr_number ?? '-',
           patient_allergies: pat?.allergies ?? 'Tidak ada',
           patient_skin_type: pat?.skin_type ?? '-',
           patient_phone: pat?.phone ?? '-',
+          referred_by_marketing_id: refMktId,
+          marketing_name: mkt?.full_name ?? null,
           treatment_name: trt?.name ?? null,
           treatment_price: trt?.base_price ?? null,
         };
@@ -1687,6 +1980,7 @@ export class LocalDemoClinicRepository implements ClinicRepository {
     if (conflict) throw new Error('Slot waktu tersebut sudah dibooking oleh pasien lain.');
 
     const now = new Date();
+    const nowIso = now.toISOString();
     const datePrefix = parsed.appointment_date.replace(/-/g, '');
     const seq =
       state.appointments.filter((a) => a.booking_code.startsWith(`BK-${datePrefix}-`)).length + 1;
@@ -1696,6 +1990,7 @@ export class LocalDemoClinicRepository implements ClinicRepository {
       booking_code: generateBookingCode(now, seq).replace(/^BK-\d{8}-/, `BK-${datePrefix}-`),
       schedule_id: parsed.schedule_id,
       doctor_id: parsed.doctor_id,
+      nurse_id: null,
       patient_id: parsed.patient_id,
       treatment_id: parsed.treatment_id,
       appointment_date: parsed.appointment_date,
@@ -1703,13 +1998,65 @@ export class LocalDemoClinicRepository implements ClinicRepository {
       end_time: parsed.end_time.slice(0, 5),
       status: 'booked',
       notes: parsed.notes,
+      started_at: null,
+      treatment_completed_at: null,
+      closed_at: null,
       created_by: session.profile.id,
-      created_at: now.toISOString(),
+      created_at: nowIso,
     };
 
     state.appointments.push(created);
+
+    const doc = state.doctors.find((d) => d.id === created.doctor_id);
+    const pat = state.patients.find((p) => p.id === created.patient_id);
+    const patLabel = pat?.full_name ?? 'Pasien';
+    const docLabel = doc?.full_name ?? 'Dokter';
+    const timeLabel = `${created.appointment_date} ${created.start_time} WIB`;
+
+    state.notifications.unshift(
+      {
+        id: createId(),
+        recipient_role: 'doctor',
+        recipient_user_id: doc?.user_id ?? null,
+        title: 'Booking Baru',
+        message: `${patLabel} dijadwalkan pada ${timeLabel} (${created.booking_code}).`,
+        category: 'booking',
+        appointment_id: created.id,
+        transaction_id: null,
+        action_url: '/appointment?tab=list',
+        is_read: false,
+        created_at: nowIso,
+      },
+      {
+        id: createId(),
+        recipient_role: 'admin',
+        recipient_user_id: null,
+        title: 'Booking Baru',
+        message: `${patLabel} booking dengan ${docLabel} (${timeLabel}).`,
+        category: 'booking',
+        appointment_id: created.id,
+        transaction_id: null,
+        action_url: '/appointment?tab=list',
+        is_read: false,
+        created_at: nowIso,
+      },
+      {
+        id: createId(),
+        recipient_role: 'nurse',
+        recipient_user_id: null,
+        title: 'Booking Baru',
+        message: `Siapkan tindakan untuk ${patLabel} bersama ${docLabel} (${timeLabel}).`,
+        category: 'booking',
+        appointment_id: created.id,
+        transaction_id: null,
+        action_url: '/appointment?tab=list',
+        is_read: false,
+        created_at: nowIso,
+      },
+    );
+
     this.appendAudit(state, 'appointments', created.id, 'INSERT', null, created, session.profile.id);
-    this.writeState(state, 'appointments');
+    this.writeState(state, ['appointments', 'notifications']);
     return created;
   }
 
@@ -1717,6 +2064,7 @@ export class LocalDemoClinicRepository implements ClinicRepository {
     session: ClinicSessionState,
     appointmentId: string,
     status: AppointmentStatus,
+    options?: { nurseId?: string | null },
   ): Promise<Appointment> {
     if (!session.profile) throw new Error('Sesi tidak valid.');
     const state = this.readState();
@@ -1727,12 +2075,118 @@ export class LocalDemoClinicRepository implements ClinicRepository {
     if (session.profile.role === 'doctor' && existing.doctor_id !== session.doctorDetail?.id) {
       throw new Error('Dokter hanya dapat memperbarui status pasiennya sendiri.');
     }
-    if (session.profile.role === 'patient' && existing.patient_id !== session.patientDetail?.id) {
-      throw new Error('Pasien hanya dapat memperbarui booking milik sendiri.');
+    if (session.profile.role === 'patient') {
+      if (existing.patient_id !== session.patientDetail?.id) {
+        throw new Error('Pasien hanya dapat memperbarui booking milik sendiri.');
+      }
+      if (status !== 'cancelled') {
+        throw new Error('Pasien hanya dapat membatalkan booking.');
+      }
+    }
+    if (session.profile.role === 'marketing') {
+      throw new Error('Marketing tidak memiliki izin mengubah status tindakan.');
     }
 
-    const updated: Appointment = { ...existing, status };
+    const validNext: Record<AppointmentStatus, AppointmentStatus[]> = {
+      booked: ['checked_in', 'in_treatment', 'cancelled', 'no_show'],
+      checked_in: ['in_treatment', 'cancelled', 'no_show'],
+      in_treatment: ['awaiting_payment', 'completed'],
+      awaiting_payment: ['completed'],
+      completed: [],
+      cancelled: [],
+      no_show: [],
+    };
+    if (existing.status !== status && !validNext[existing.status].includes(status)) {
+      throw new Error(`Transisi status dari ${existing.status} ke ${status} tidak valid.`);
+    }
+
+    const nowIso = new Date().toISOString();
+    const resolvedNurseId =
+      options?.nurseId !== undefined
+        ? options.nurseId
+        : (existing.nurse_id ??
+          (session.profile.role === 'nurse' ? (session.nurseDetail?.id ?? null) : null));
+
+    const updated: Appointment = {
+      ...existing,
+      status,
+      nurse_id: resolvedNurseId,
+      started_at:
+        status === 'in_treatment' ? (existing.started_at ?? nowIso) : existing.started_at ?? null,
+      treatment_completed_at:
+        status === 'awaiting_payment'
+          ? (existing.treatment_completed_at ?? nowIso)
+          : status === 'completed'
+            ? (existing.treatment_completed_at ?? nowIso)
+            : existing.treatment_completed_at ?? null,
+      closed_at: status === 'completed' ? (existing.closed_at ?? nowIso) : existing.closed_at ?? null,
+    };
     state.appointments[idx] = updated;
+
+    const doc = state.doctors.find((d) => d.id === updated.doctor_id);
+    const pat = state.patients.find((p) => p.id === updated.patient_id);
+    const nurse = updated.nurse_id ? state.nurses.find((n) => n.id === updated.nurse_id) : undefined;
+    const patLabel = pat?.full_name ?? 'Pasien';
+
+    if (status === 'checked_in' && existing.status !== 'checked_in') {
+      state.notifications.unshift(
+        {
+          id: createId(),
+          recipient_role: 'doctor',
+          recipient_user_id: doc?.user_id ?? null,
+          title: 'Pasien Sudah Check-In',
+          message: `${patLabel} (${updated.booking_code}) telah hadir dan siap tindakan.`,
+          category: 'check_in',
+          appointment_id: updated.id,
+          transaction_id: null,
+          action_url: '/appointment?tab=list',
+          is_read: false,
+          created_at: nowIso,
+        },
+        {
+          id: createId(),
+          recipient_role: 'nurse',
+          recipient_user_id: nurse?.user_id ?? null,
+          title: 'Pasien Siap Tindakan',
+          message: `${patLabel} (${updated.booking_code}) telah check-in${nurse ? ` (Perawat: ${nurse.full_name})` : ''}.`,
+          category: 'check_in',
+          appointment_id: updated.id,
+          transaction_id: null,
+          action_url: '/appointment?tab=list',
+          is_read: false,
+          created_at: nowIso,
+        },
+      );
+    } else if (status === 'in_treatment' && existing.status !== 'in_treatment') {
+      state.notifications.unshift({
+        id: createId(),
+        recipient_role: 'admin',
+        recipient_user_id: null,
+        title: 'Treatment Dimulai',
+        message: `${patLabel} (${updated.booking_code}) sedang menjalani treatment bersama ${doc?.full_name ?? 'Dokter'}.`,
+        category: 'treatment_start',
+        appointment_id: updated.id,
+        transaction_id: null,
+        action_url: '/appointment?tab=list',
+        is_read: false,
+        created_at: nowIso,
+      });
+    } else if (status === 'awaiting_payment' && existing.status !== 'awaiting_payment') {
+      state.notifications.unshift({
+        id: createId(),
+        recipient_role: 'admin',
+        recipient_user_id: null,
+        title: 'Treatment Selesai — Siap Closed Bill',
+        message: `${patLabel} (${updated.booking_code}) selesai treatment. Lanjutkan pembayaran & closed bill.`,
+        category: 'ready_billing',
+        appointment_id: updated.id,
+        transaction_id: null,
+        action_url: `/transaction?tab=new&appointmentId=${updated.id}`,
+        is_read: false,
+        created_at: nowIso,
+      });
+    }
+
     this.appendAudit(
       state,
       'appointments',
@@ -1742,7 +2196,7 @@ export class LocalDemoClinicRepository implements ClinicRepository {
       updated,
       session.profile.id,
     );
-    this.writeState(state, 'appointments');
+    this.writeState(state, ['appointments', 'notifications']);
     return updated;
   }
 
@@ -1758,6 +2212,25 @@ export class LocalDemoClinicRepository implements ClinicRepository {
     } else if (role === 'doctor') {
       const docId = session.doctorDetail?.id;
       list = docId ? list.filter((t) => t.doctor_id === docId) : [];
+    } else if (role === 'nurse') {
+      const nurseId = session.nurseDetail?.id;
+      list = nurseId
+        ? list.filter(
+            (t) =>
+              t.nurse_id === nurseId ||
+              t.items.some((i) => i.performer_role === 'nurse' && i.performer_id === nurseId),
+          )
+        : [];
+    } else if (role === 'marketing') {
+      const mktId = session.marketingDetail?.id;
+      const patRefMap = new Map(state.patients.map((p) => [p.id, p.referred_by_marketing_id ?? null]));
+      list = mktId
+        ? list.filter(
+            (t) =>
+              t.marketing_id === mktId ||
+              (!t.marketing_id && patRefMap.get(t.patient_id) === mktId),
+          )
+        : [];
     }
 
     return [...list].sort((a, b) => b.transaction_datetime.localeCompare(a.transaction_datetime));
@@ -1898,6 +2371,9 @@ export class LocalDemoClinicRepository implements ClinicRepository {
     const handledAdminId =
       parsed.handled_by_admin_id ??
       (session.profile.role === 'admin' ? (session.adminDetail?.id ?? null) : null);
+    const patientRow = state.patients.find((p) => p.id === parsed.patient_id);
+    const resolvedMarketingId =
+      parsed.marketing_id ?? patientRow?.referred_by_marketing_id ?? null;
 
     const createdTx: TransactionRecord = {
       id: txId,
@@ -1907,6 +2383,7 @@ export class LocalDemoClinicRepository implements ClinicRepository {
       doctor_id: parsed.doctor_id,
       nurse_id: parsed.nurse_id ?? null,
       handled_by_admin_id: handledAdminId,
+      marketing_id: resolvedMarketingId,
       transaction_datetime: nowIso,
       subtotal: totals.subtotal,
       discount_amount: totals.discountAmount,
@@ -1956,10 +2433,68 @@ export class LocalDemoClinicRepository implements ClinicRepository {
       const aptIdx = state.appointments.findIndex((a) => a.id === parsed.appointment_id);
       const apt = aptIdx !== -1 ? state.appointments[aptIdx] : undefined;
       if (apt && apt.status !== 'cancelled' && apt.status !== 'no_show') {
-        const updatedApt: Appointment = { ...apt, status: 'completed' };
+        const updatedApt: Appointment = {
+          ...apt,
+          nurse_id: apt.nurse_id ?? parsed.nurse_id ?? null,
+          status: 'completed',
+          treatment_completed_at: apt.treatment_completed_at ?? nowIso,
+          closed_at: nowIso,
+        };
         state.appointments[aptIdx] = updatedApt;
         this.appendAudit(state, 'appointments', apt.id, 'UPDATE', apt, updatedApt, session.profile.id);
       }
+    }
+
+    const doc = parsed.doctor_id ? state.doctors.find((d) => d.id === parsed.doctor_id) : undefined;
+    const mkt = resolvedMarketingId
+      ? state.marketers.find((m) => m.id === resolvedMarketingId)
+      : undefined;
+    const patLabel = patientRow?.full_name ?? 'Pasien';
+
+    if (patientRow?.user_id) {
+      state.notifications.unshift({
+        id: createId(),
+        recipient_role: 'patient',
+        recipient_user_id: patientRow.user_id,
+        title: 'Closed Bill Selesai',
+        message: `Pembayaran ${invoiceNumber} telah lunas.`,
+        category: 'closed_bill',
+        appointment_id: parsed.appointment_id,
+        transaction_id: createdTx.id,
+        action_url: '/transaction?tab=history',
+        is_read: false,
+        created_at: nowIso,
+      });
+    }
+    if (doc?.user_id) {
+      state.notifications.unshift({
+        id: createId(),
+        recipient_role: 'doctor',
+        recipient_user_id: doc.user_id,
+        title: 'Closed Bill Pasien',
+        message: `Tagihan ${patLabel} (${invoiceNumber}) telah lunas.`,
+        category: 'closed_bill',
+        appointment_id: parsed.appointment_id,
+        transaction_id: createdTx.id,
+        action_url: '/transaction?tab=history',
+        is_read: false,
+        created_at: nowIso,
+      });
+    }
+    if (mkt) {
+      state.notifications.unshift({
+        id: createId(),
+        recipient_role: 'marketing',
+        recipient_user_id: mkt.user_id ?? null,
+        title: 'Fee Pasien Closed Bill',
+        message: `${patLabel} telah closed bill (${invoiceNumber}). Fee referral tercatat.`,
+        category: 'closed_bill',
+        appointment_id: parsed.appointment_id,
+        transaction_id: createdTx.id,
+        action_url: '/staff-fees?tab=summary',
+        is_read: false,
+        created_at: nowIso,
+      });
     }
 
     this.appendAudit(state, 'transactions', createdTx.id, 'INSERT', null, createdTx, session.profile.id);
@@ -1969,6 +2504,7 @@ export class LocalDemoClinicRepository implements ClinicRepository {
       'products',
       'bhp_items',
       'appointments',
+      'notifications',
     ]);
     return createdTx;
   }
@@ -2078,6 +2614,7 @@ export class LocalDemoClinicRepository implements ClinicRepository {
       baseMonthlySalary?: number;
       treatmentPct: number;
       productPct: number;
+      patientReferralFee?: number;
       commissionBasis?: CommissionBasis;
       commissionScope?: CommissionScope;
       applyPpn?: boolean;
@@ -2098,10 +2635,14 @@ export class LocalDemoClinicRepository implements ClinicRepository {
 
     const members =
       params.staffRole === 'doctor'
-        ? state.doctors.filter((d) => d.is_active).map((d) => ({ id: d.id, name: d.full_name }))
+        ? state.doctors.filter((d) => d.is_active).map((d) => ({ id: d.id, name: d.full_name, fee: 0 }))
         : params.staffRole === 'nurse'
-          ? state.nurses.filter((n) => n.is_active).map((n) => ({ id: n.id, name: n.full_name }))
-          : state.admins.filter((a) => a.is_active).map((a) => ({ id: a.id, name: a.full_name }));
+          ? state.nurses.filter((n) => n.is_active).map((n) => ({ id: n.id, name: n.full_name, fee: 0 }))
+          : params.staffRole === 'marketing'
+            ? state.marketers
+                .filter((m) => m.is_active)
+                .map((m) => ({ id: m.id, name: m.full_name, fee: m.default_patient_fee }))
+            : state.admins.filter((a) => a.is_active).map((a) => ({ id: a.id, name: a.full_name, fee: 0 }));
 
     const result: StaffFeeRule[] = [];
     for (const member of members) {
@@ -2110,7 +2651,10 @@ export class LocalDemoClinicRepository implements ClinicRepository {
       );
       if (idx !== -1) {
         const existing = state.staff_fee_rules[idx]!;
-        const nextScheme = params.salaryScheme ?? existing.salary_scheme;
+        const nextScheme =
+          params.staffRole === 'marketing'
+            ? 'per_patient_referral'
+            : (params.salaryScheme ?? existing.salary_scheme);
         const updated: StaffFeeRule = enforceStaffFeeSchemeConstraints({
           ...existing,
           staff_name: member.name,
@@ -2121,9 +2665,17 @@ export class LocalDemoClinicRepository implements ClinicRepository {
               : (params.baseMonthlySalary ?? existing.base_monthly_salary),
           allowance_amount: nextScheme !== 'monthly_net' ? 0 : existing.allowance_amount,
           treatment_commission_pct:
-            nextScheme === 'monthly_net' ? 0 : params.treatmentPct,
+            nextScheme === 'monthly_net' || nextScheme === 'per_patient_referral'
+              ? 0
+              : params.treatmentPct,
           product_commission_pct:
-            nextScheme === 'monthly_net' ? 0 : params.productPct,
+            nextScheme === 'monthly_net' || nextScheme === 'per_patient_referral'
+              ? 0
+              : params.productPct,
+          patient_referral_fee:
+            nextScheme === 'per_patient_referral'
+              ? (params.patientReferralFee ?? existing.patient_referral_fee ?? member.fee)
+              : 0,
           commission_basis: params.commissionBasis ?? existing.commission_basis,
           commission_scope: params.commissionScope ?? existing.commission_scope,
           apply_ppn: params.applyPpn ?? existing.apply_ppn ?? false,
@@ -2141,7 +2693,10 @@ export class LocalDemoClinicRepository implements ClinicRepository {
         state.staff_fee_rules[idx] = updated;
         result.push(updated);
       } else {
-        const nextScheme = params.salaryScheme ?? 'commission_only';
+        const nextScheme =
+          params.staffRole === 'marketing'
+            ? 'per_patient_referral'
+            : (params.salaryScheme ?? 'commission_only');
         const created: StaffFeeRule = enforceStaffFeeSchemeConstraints({
           id: createId(),
           staff_id: member.id,
@@ -2152,9 +2707,17 @@ export class LocalDemoClinicRepository implements ClinicRepository {
             nextScheme !== 'monthly_net' ? 0 : (params.baseMonthlySalary ?? 0),
           allowance_amount: 0,
           treatment_commission_pct:
-            nextScheme === 'monthly_net' ? 0 : params.treatmentPct,
+            nextScheme === 'monthly_net' || nextScheme === 'per_patient_referral'
+              ? 0
+              : params.treatmentPct,
           product_commission_pct:
-            nextScheme === 'monthly_net' ? 0 : params.productPct,
+            nextScheme === 'monthly_net' || nextScheme === 'per_patient_referral'
+              ? 0
+              : params.productPct,
+          patient_referral_fee:
+            nextScheme === 'per_patient_referral'
+              ? (params.patientReferralFee ?? member.fee)
+              : 0,
           commission_basis: params.commissionBasis ?? 'revenue',
           commission_scope: params.commissionScope ?? 'assigned_only',
           apply_ppn: params.applyPpn ?? false,
@@ -2223,6 +2786,9 @@ export class LocalDemoClinicRepository implements ClinicRepository {
       product_sales_base: parsed.product_sales_base,
       product_commission_pct: parsed.product_commission_pct,
       product_commission_amount: parsed.product_commission_amount,
+      referral_patient_count: parsed.referral_patient_count,
+      patient_referral_fee: parsed.patient_referral_fee,
+      referral_fee_amount: parsed.referral_fee_amount,
       gross_payout: parsed.gross_payout,
       ppn_pct: parsed.ppn_pct,
       ppn_amount: parsed.ppn_amount,
@@ -2305,6 +2871,51 @@ export class LocalDemoClinicRepository implements ClinicRepository {
     }
     this.deleteById('staff_fee_payouts', payoutId, 'staff_fees');
   }
+
+  async listNotificationsForSession(session: ClinicSessionState): Promise<ClinicNotification[]> {
+    const profile = session.profile;
+    if (!profile) return [];
+    const list = this.readState().notifications ?? [];
+    return list
+      .filter((n) => {
+        if (profile.role === 'superuser') return true;
+        if (n.recipient_user_id) {
+          return n.recipient_user_id === profile.id;
+        }
+        return n.recipient_role === profile.role;
+      })
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .slice(0, 50);
+  }
+
+  async markNotificationRead(id: string): Promise<void> {
+    const state = this.readState();
+    const idx = state.notifications.findIndex((n) => n.id === id);
+    if (idx !== -1) {
+      state.notifications[idx] = { ...state.notifications[idx]!, is_read: true };
+      this.writeState(state, 'notifications');
+    }
+  }
+
+  async markAllNotificationsRead(session: ClinicSessionState): Promise<void> {
+    const profile = session.profile;
+    if (!profile) return;
+    const state = this.readState();
+    let changed = false;
+    state.notifications = state.notifications.map((n) => {
+      const matches =
+        profile.role === 'superuser' ||
+        (n.recipient_user_id ? n.recipient_user_id === profile.id : n.recipient_role === profile.role);
+      if (matches && !n.is_read) {
+        changed = true;
+        return { ...n, is_read: true };
+      }
+      return n;
+    });
+    if (changed) {
+      this.writeState(state, 'notifications');
+    }
+  }
 }
 
 /**
@@ -2355,7 +2966,15 @@ export class SupabaseClinicRepository implements ClinicRepository {
       data: { user },
     } = await supabase.auth.getUser();
     if (!user) {
-      return { profile: null, doctorDetail: null, patientDetail: null, adminDetail: null, mode: 'supabase' };
+      return {
+        profile: null,
+        doctorDetail: null,
+        nurseDetail: null,
+        marketingDetail: null,
+        patientDetail: null,
+        adminDetail: null,
+        mode: 'supabase',
+      };
     }
 
     const { data: profileData } = await supabase
@@ -2366,10 +2985,20 @@ export class SupabaseClinicRepository implements ClinicRepository {
 
     const profile = (profileData as UserProfile | null) ?? null;
     if (!profile) {
-      return { profile: null, doctorDetail: null, patientDetail: null, adminDetail: null, mode: 'supabase' };
+      return {
+        profile: null,
+        doctorDetail: null,
+        nurseDetail: null,
+        marketingDetail: null,
+        patientDetail: null,
+        adminDetail: null,
+        mode: 'supabase',
+      };
     }
 
     let doctorDetail: DoctorDetail | null = null;
+    let nurseDetail: NurseDetail | null = null;
+    let marketingDetail: MarketingDetail | null = null;
     let patientDetail: PatientDetail | null = null;
     let adminDetail: AdminDetail | null = null;
 
@@ -2380,6 +3009,20 @@ export class SupabaseClinicRepository implements ClinicRepository {
         .eq('user_id', profile.id)
         .maybeSingle();
       doctorDetail = (data as DoctorDetail | null) ?? null;
+    } else if (profile.role === 'nurse') {
+      const { data } = await supabase
+        .from('nurses_detail')
+        .select('*')
+        .eq('user_id', profile.id)
+        .maybeSingle();
+      nurseDetail = (data as NurseDetail | null) ?? null;
+    } else if (profile.role === 'marketing') {
+      const { data } = await supabase
+        .from('marketers_detail')
+        .select('*')
+        .eq('user_id', profile.id)
+        .maybeSingle();
+      marketingDetail = (data as MarketingDetail | null) ?? null;
     } else if (profile.role === 'patient') {
       const { data } = await supabase
         .from('patients_detail')
@@ -2396,13 +3039,38 @@ export class SupabaseClinicRepository implements ClinicRepository {
       adminDetail = (data as AdminDetail | null) ?? null;
     }
 
-    return { profile, doctorDetail, patientDetail, adminDetail, mode: 'supabase' };
+    return {
+      profile,
+      doctorDetail,
+      nurseDetail,
+      marketingDetail,
+      patientDetail,
+      adminDetail,
+      mode: 'supabase',
+    };
   }
 
-  async login(email: string, password: string): Promise<ClinicSessionState> {
-    const parsed = LoginSchema.parse({ email: email.trim().toLowerCase(), password });
+  async login(identifier: string, password: string): Promise<ClinicSessionState> {
+    const parsed = LoginSchema.parse({ identifier: identifier.trim(), password });
+    const rawId = parsed.identifier.trim();
+    let targetEmail = rawId.toLowerCase();
+
+    if (!rawId.includes('@')) {
+      const { data: resolvedEmail, error: rpcErr } = await this.client().rpc(
+        'resolve_login_email',
+        { p_identifier: rawId },
+      );
+      if (rpcErr) {
+        throw new Error(rpcErr.message);
+      }
+      if (!resolvedEmail || typeof resolvedEmail !== 'string') {
+        throw new Error('Akun tidak ditemukan. Periksa username, email, atau no. HP.');
+      }
+      targetEmail = resolvedEmail.trim().toLowerCase();
+    }
+
     const { error } = await this.client().auth.signInWithPassword({
-      email: parsed.email,
+      email: targetEmail,
       password: parsed.password,
     });
     if (error) throw new Error(error.message);
@@ -2434,15 +3102,29 @@ export class SupabaseClinicRepository implements ClinicRepository {
       throw new Error('Admin tidak memiliki izin menetapkan role Superuser.');
     }
     if (!id) {
-      throw new Error(
-        'Pembuatan akun baru pada mode Supabase memerlukan Auth Admin provisioning endpoint di backend.',
-      );
+      const res = await fetch('/api/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(parsed),
+      });
+      const payload = (await res.json().catch(() => ({}))) as {
+        profile?: UserProfile;
+        error?: string;
+      };
+      if (!res.ok || !payload.profile) {
+        throw new Error(payload.error ?? 'Gagal membuat akun baru.');
+      }
+      return payload.profile;
     }
     return this.upsertRow<UserProfile>(
       'users_profile',
       {
         full_name: parsed.full_name.trim(),
+        username: parsed.username?.trim()
+          ? normalizeUsername(parsed.username)
+          : buildDefaultUsername(parsed.email.trim().toLowerCase(), parsed.full_name.trim()),
         email: parsed.email.trim().toLowerCase(),
+        phone: parsed.phone ? normalizePhone(parsed.phone) : '',
         address: parsed.address.trim(),
         role: parsed.role,
         is_active: parsed.is_active,
@@ -2462,7 +3144,14 @@ export class SupabaseClinicRepository implements ClinicRepository {
     if (currentUserId && id === currentUserId) {
       throw new Error('Tidak dapat menghapus akun yang sedang digunakan.');
     }
-    return this.deleteRow('users_profile', id);
+    const res = await fetch(`/api/users?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (!res.ok) {
+      const payload = (await res.json().catch(() => ({}))) as { error?: string };
+      if (res.status === 500) {
+        return this.deleteRow('users_profile', id);
+      }
+      throw new Error(payload.error ?? 'Gagal menghapus akun.');
+    }
   }
 
   async updateThemeConfig(userId: string, config: ThemeConfig): Promise<UserProfile> {
@@ -2532,7 +3221,10 @@ export class SupabaseClinicRepository implements ClinicRepository {
     const canManageRole =
       requesterRole === 'superuser' ||
       (requesterRole === 'admin' &&
-        (permission.role === 'doctor' || permission.role === 'patient'));
+        (permission.role === 'doctor' ||
+          permission.role === 'nurse' ||
+          permission.role === 'marketing' ||
+          permission.role === 'patient'));
     if (!canManageRole) {
       throw new Error('Hanya Superuser yang dapat mengubah matriks RBAC untuk role tersebut.');
     }
@@ -2634,6 +3326,22 @@ export class SupabaseClinicRepository implements ClinicRepository {
     return this.deleteRow('nurses_detail', id);
   }
 
+  async listMarketers(): Promise<MarketingDetail[]> {
+    return this.listRows<MarketingDetail>('marketers_detail', 'full_name', true);
+  }
+
+  async saveMarketer(input: MarketingInput, id?: string): Promise<MarketingDetail> {
+    return this.upsertRow<MarketingDetail>(
+      'marketers_detail',
+      MarketingInputSchema.parse(input),
+      id,
+    );
+  }
+
+  async deleteMarketer(id: string): Promise<void> {
+    return this.deleteRow('marketers_detail', id);
+  }
+
   async listPatients(): Promise<PatientDetail[]> {
     const { data, error } = await this.client()
       .from('patients_detail')
@@ -2664,6 +3372,7 @@ export class SupabaseClinicRepository implements ClinicRepository {
         allergies: parsed.allergies,
         skin_type: parsed.skin_type,
         clinical_notes: parsed.clinical_notes,
+        referred_by_marketing_id: parsed.referred_by_marketing_id ?? null,
         is_active: parsed.is_active,
       },
       id,
@@ -2804,30 +3513,37 @@ export class SupabaseClinicRepository implements ClinicRepository {
     const { data, error } = await this.client()
       .from('appointments')
       .select(
-        '*, doctors_detail(specialization, users_profile(full_name)), patients_detail(mr_number, allergies, skin_type, phone, users_profile(full_name)), treatments(name, base_price)',
+        '*, doctors_detail(specialization, users_profile(full_name)), nurses_detail(full_name), patients_detail(mr_number, allergies, skin_type, phone, referred_by_marketing_id, marketers_detail(full_name), users_profile(full_name)), treatments(name, base_price)',
       )
       .order('appointment_date', { ascending: false });
     if (error) throw new Error(error.message);
     interface RawApt extends Appointment {
       doctors_detail?: { specialization?: string; users_profile?: { full_name?: string } };
+      nurses_detail?: { full_name?: string } | null;
       patients_detail?: {
         mr_number?: string;
         allergies?: string;
         skin_type?: string;
         phone?: string;
+        referred_by_marketing_id?: string | null;
+        marketers_detail?: { full_name?: string } | null;
         users_profile?: { full_name?: string };
       };
       treatments?: { name?: string; base_price?: number } | null;
     }
     return ((data ?? []) as RawApt[]).map((row) => ({
       ...row,
+      nurse_id: row.nurse_id ?? null,
       doctor_name: row.doctors_detail?.users_profile?.full_name ?? 'Dokter',
       doctor_specialization: row.doctors_detail?.specialization ?? '-',
+      nurse_name: row.nurses_detail?.full_name ?? null,
       patient_name: row.patients_detail?.users_profile?.full_name ?? 'Pasien',
       patient_mr_number: row.patients_detail?.mr_number ?? '-',
       patient_allergies: row.patients_detail?.allergies ?? 'Tidak ada',
       patient_skin_type: row.patients_detail?.skin_type ?? '-',
       patient_phone: row.patients_detail?.phone ?? '-',
+      referred_by_marketing_id: row.patients_detail?.referred_by_marketing_id ?? null,
+      marketing_name: row.patients_detail?.marketers_detail?.full_name ?? null,
       treatment_name: row.treatments?.name ?? null,
       treatment_price: row.treatments?.base_price ?? null,
     }));
@@ -2853,11 +3569,93 @@ export class SupabaseClinicRepository implements ClinicRepository {
   }
 
   async updateAppointmentStatus(
-    _session: ClinicSessionState,
+    session: ClinicSessionState,
     appointmentId: string,
     status: AppointmentStatus,
+    options?: { nurseId?: string | null },
   ): Promise<Appointment> {
-    return this.upsertRow<Appointment>('appointments', { status }, appointmentId);
+    const nowIso = new Date().toISOString();
+    const patch: Record<string, unknown> = { status };
+    if (options?.nurseId !== undefined) {
+      patch.nurse_id = options.nurseId;
+    } else if (session.profile?.role === 'nurse' && session.nurseDetail?.id) {
+      patch.nurse_id = session.nurseDetail.id;
+    }
+    if (status === 'in_treatment') {
+      patch.started_at = nowIso;
+    } else if (status === 'awaiting_payment') {
+      patch.treatment_completed_at = nowIso;
+    } else if (status === 'completed') {
+      patch.closed_at = nowIso;
+    }
+
+    const updated = await this.upsertRow<Appointment>('appointments', patch, appointmentId);
+
+    const sb = this.client();
+    const [{ data: docRow }, { data: patRow }, { data: nurseRow }] = await Promise.all([
+      sb.from('doctors_detail').select('user_id, users_profile(full_name)').eq('id', updated.doctor_id).maybeSingle(),
+      sb.from('patients_detail').select('users_profile(full_name)').eq('id', updated.patient_id).maybeSingle(),
+      updated.nurse_id
+        ? sb.from('nurses_detail').select('user_id, full_name').eq('id', updated.nurse_id).maybeSingle()
+        : Promise.resolve({ data: null }),
+    ]);
+
+    const docUserId = (docRow as { user_id?: string } | null)?.user_id ?? null;
+    const docName =
+      (docRow as { users_profile?: { full_name?: string } } | null)?.users_profile?.full_name ?? 'Dokter';
+    const patName =
+      (patRow as { users_profile?: { full_name?: string } } | null)?.users_profile?.full_name ?? 'Pasien';
+    const nurseInfo = nurseRow as { user_id?: string | null; full_name?: string } | null;
+
+    const notifRows: Array<Record<string, unknown>> = [];
+    if (status === 'checked_in') {
+      notifRows.push(
+        {
+          recipient_role: 'doctor',
+          recipient_user_id: docUserId,
+          title: 'Pasien Sudah Check-In',
+          message: `${patName} (${updated.booking_code}) telah hadir dan siap tindakan.`,
+          category: 'check_in',
+          appointment_id: updated.id,
+          action_url: '/appointment?tab=list',
+        },
+        {
+          recipient_role: 'nurse',
+          recipient_user_id: nurseInfo?.user_id ?? null,
+          title: 'Pasien Siap Tindakan',
+          message: `${patName} (${updated.booking_code}) telah check-in${nurseInfo?.full_name ? ` (Perawat: ${nurseInfo.full_name})` : ''}.`,
+          category: 'check_in',
+          appointment_id: updated.id,
+          action_url: '/appointment?tab=list',
+        },
+      );
+    } else if (status === 'in_treatment') {
+      notifRows.push({
+        recipient_role: 'admin',
+        recipient_user_id: null,
+        title: 'Treatment Dimulai',
+        message: `${patName} (${updated.booking_code}) sedang menjalani treatment bersama ${docName}.`,
+        category: 'treatment_start',
+        appointment_id: updated.id,
+        action_url: '/appointment?tab=list',
+      });
+    } else if (status === 'awaiting_payment') {
+      notifRows.push({
+        recipient_role: 'admin',
+        recipient_user_id: null,
+        title: 'Treatment Selesai — Siap Closed Bill',
+        message: `${patName} (${updated.booking_code}) selesai treatment. Lanjutkan pembayaran & closed bill.`,
+        category: 'ready_billing',
+        appointment_id: updated.id,
+        action_url: `/transaction?tab=new&appointmentId=${updated.id}`,
+      });
+    }
+
+    if (notifRows.length > 0) {
+      await sb.from('clinic_notifications').insert(notifRows);
+    }
+
+    return updated;
   }
 
   async listTransactionsForRole(): Promise<TransactionRecord[]> {
@@ -2952,6 +3750,7 @@ export class SupabaseClinicRepository implements ClinicRepository {
       baseMonthlySalary?: number;
       treatmentPct: number;
       productPct: number;
+      patientReferralFee?: number;
       commissionBasis?: CommissionBasis;
       commissionScope?: CommissionScope;
       applyPpn?: boolean;
@@ -2966,17 +3765,24 @@ export class SupabaseClinicRepository implements ClinicRepository {
     const existingRules = await this.listStaffFeeRules();
     const members =
       params.staffRole === 'doctor'
-        ? (await this.listDoctors()).filter((d) => d.is_active).map((d) => ({ id: d.id, name: d.full_name }))
+        ? (await this.listDoctors()).filter((d) => d.is_active).map((d) => ({ id: d.id, name: d.full_name, fee: 0 }))
         : params.staffRole === 'nurse'
-          ? (await this.listNurses()).filter((n) => n.is_active).map((n) => ({ id: n.id, name: n.full_name }))
-          : (await this.listAdmins()).filter((a) => a.is_active).map((a) => ({ id: a.id, name: a.full_name }));
+          ? (await this.listNurses()).filter((n) => n.is_active).map((n) => ({ id: n.id, name: n.full_name, fee: 0 }))
+          : params.staffRole === 'marketing'
+            ? (await this.listMarketers())
+                .filter((m) => m.is_active)
+                .map((m) => ({ id: m.id, name: m.full_name, fee: m.default_patient_fee }))
+            : (await this.listAdmins()).filter((a) => a.is_active).map((a) => ({ id: a.id, name: a.full_name, fee: 0 }));
 
     const saved: StaffFeeRule[] = [];
     for (const member of members) {
       const prev = existingRules.find(
         (r) => r.staff_role === params.staffRole && r.staff_id === member.id,
       );
-      const nextScheme = params.salaryScheme ?? prev?.salary_scheme ?? 'commission_only';
+      const nextScheme =
+        params.staffRole === 'marketing'
+          ? 'per_patient_referral'
+          : (params.salaryScheme ?? prev?.salary_scheme ?? 'commission_only');
       const updated = await this.saveStaffFeeRule(
         requesterRole,
         {
@@ -2990,9 +3796,17 @@ export class SupabaseClinicRepository implements ClinicRepository {
               : (params.baseMonthlySalary ?? prev?.base_monthly_salary ?? 0),
           allowance_amount: nextScheme !== 'monthly_net' ? 0 : (prev?.allowance_amount ?? 0),
           treatment_commission_pct:
-            nextScheme === 'monthly_net' ? 0 : params.treatmentPct,
+            nextScheme === 'monthly_net' || nextScheme === 'per_patient_referral'
+              ? 0
+              : params.treatmentPct,
           product_commission_pct:
-            nextScheme === 'monthly_net' ? 0 : params.productPct,
+            nextScheme === 'monthly_net' || nextScheme === 'per_patient_referral'
+              ? 0
+              : params.productPct,
+          patient_referral_fee:
+            nextScheme === 'per_patient_referral'
+              ? (params.patientReferralFee ?? prev?.patient_referral_fee ?? member.fee)
+              : 0,
           commission_basis: params.commissionBasis ?? prev?.commission_basis ?? 'revenue',
           commission_scope: params.commissionScope ?? prev?.commission_scope ?? 'assigned_only',
           apply_ppn: params.applyPpn ?? prev?.apply_ppn ?? false,
@@ -3075,6 +3889,45 @@ export class SupabaseClinicRepository implements ClinicRepository {
       throw new Error('Hanya Admin atau Superuser yang dapat menghapus draft slip fee.');
     }
     return this.deleteRow('staff_fee_payouts', payoutId);
+  }
+
+  async listNotificationsForSession(session: ClinicSessionState): Promise<ClinicNotification[]> {
+    const profile = session.profile;
+    if (!profile) return [];
+    const { data, error } = await this.client()
+      .from('clinic_notifications')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(50);
+    if (error) throw new Error(error.message);
+    return ((data as ClinicNotification[]) ?? []).filter((n) => {
+      if (profile.role === 'superuser') return true;
+      if (n.recipient_user_id) return n.recipient_user_id === profile.id;
+      return n.recipient_role === profile.role;
+    });
+  }
+
+  async markNotificationRead(id: string): Promise<void> {
+    const { error } = await this.client()
+      .from('clinic_notifications')
+      .update({ is_read: true })
+      .eq('id', id);
+    if (error) throw new Error(error.message);
+  }
+
+  async markAllNotificationsRead(session: ClinicSessionState): Promise<void> {
+    const profile = session.profile;
+    if (!profile) return;
+    const sb = this.client();
+    if (profile.role === 'superuser') {
+      await sb.from('clinic_notifications').update({ is_read: true }).eq('is_read', false);
+      return;
+    }
+    await sb
+      .from('clinic_notifications')
+      .update({ is_read: true })
+      .eq('is_read', false)
+      .or(`recipient_user_id.eq.${profile.id},and(recipient_user_id.is.null,recipient_role.eq.${profile.role})`);
   }
 }
 

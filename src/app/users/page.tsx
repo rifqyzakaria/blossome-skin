@@ -92,7 +92,6 @@ function UsersWorkspace() {
   return (
     <AppShell
       title="User"
-      subtitle="Manajemen akun pengguna klinik dan matriks RBAC"
       subNav={subNav}
       activeSubKey={tab}
     >

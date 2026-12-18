@@ -21,13 +21,15 @@ interface ClinicSessionContextValue {
   loading: boolean;
   can: (moduleKey: ModuleKey, action: RbacAction) => boolean;
   refreshSession: () => Promise<void>;
-  login: (email: string, password: string) => Promise<ClinicSessionState>;
+  login: (identifier: string, password: string) => Promise<ClinicSessionState>;
   logout: () => Promise<void>;
 }
 
 const emptySession: ClinicSessionState = {
   profile: null,
   doctorDetail: null,
+  nurseDetail: null,
+  marketingDetail: null,
   patientDetail: null,
   adminDetail: null,
   mode: 'demo',
@@ -76,9 +78,9 @@ export function ClinicSessionProvider({
   const { can } = useRbac(session.profile?.role, permissions);
 
   const login = useCallback(
-    async (email: string, password: string) => {
+    async (identifier: string, password: string) => {
       const repo = getClinicRepository();
-      const next = await repo.login(email, password);
+      const next = await repo.login(identifier, password);
       const rbac = await repo.listRbacPermissions();
       setSession(next);
       setPermissions(rbac);

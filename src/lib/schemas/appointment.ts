@@ -13,6 +13,7 @@ export const APPOINTMENT_STATUSES = [
   'booked',
   'checked_in',
   'in_treatment',
+  'awaiting_payment',
   'completed',
   'cancelled',
   'no_show',
@@ -49,6 +50,7 @@ export const AppointmentSchema = z.object({
   booking_code: z.string().min(5),
   schedule_id: uuidSchema(),
   doctor_id: uuidSchema(),
+  nurse_id: uuidSchema().nullable().optional().default(null),
   patient_id: uuidSchema(),
   treatment_id: uuidSchema().nullable(),
   appointment_date: z.string(),
@@ -56,6 +58,9 @@ export const AppointmentSchema = z.object({
   end_time: z.string(),
   status: AppointmentStatusSchema,
   notes: z.string().nullable().default(null),
+  started_at: z.string().nullable().optional().default(null),
+  treatment_completed_at: z.string().nullable().optional().default(null),
+  closed_at: z.string().nullable().optional().default(null),
   created_by: uuidSchema().nullable().optional(),
 });
 

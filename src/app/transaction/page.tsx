@@ -15,6 +15,7 @@ import type {
   BhpItem,
   CashflowLedgerEntry,
   DoctorDetail,
+  MarketingDetail,
   NurseDetail,
   PatientDetail,
   Product,
@@ -48,7 +49,11 @@ function TransactionWorkspace() {
   const { pushToast } = useToast();
 
   const role = session.profile?.role;
-  const canCreate = can('transaction', 'create') && role !== 'patient';
+  const canCreate =
+    can('transaction', 'create') &&
+    role !== 'patient' &&
+    role !== 'marketing' &&
+    role !== 'nurse';
   const canCancelTx = role === 'admin' || role === 'superuser';
 
   const [tab, setTab] = useState<TxTab>(canCreate ? 'new' : 'history');
@@ -56,6 +61,7 @@ function TransactionWorkspace() {
   const [doctors, setDoctors] = useState<DoctorDetail[]>([]);
   const [nurses, setNurses] = useState<NurseDetail[]>([]);
   const [admins, setAdmins] = useState<AdminDetail[]>([]);
+  const [marketers, setMarketers] = useState<MarketingDetail[]>([]);
   const [treatments, setTreatments] = useState<Treatment[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [productCategories, setProductCategories] = useState<ProductCategory[]>([]);
@@ -104,11 +110,14 @@ function TransactionWorkspace() {
 
       try {
         if (targetTab === 'new') {
-          const [docs, nrs, adms, trts, pats, prods, prodCats, bhps, fees, apts] = await Promise.all([
+          const [docs, nrs, adms, mkts, trts, pats, prods, prodCats, bhps, fees, apts] = await Promise.all([
             repo.listDoctors(),
             userRole !== 'patient' ? repo.listNurses() : Promise.resolve([]),
             userRole === 'admin' || userRole === 'superuser'
               ? repo.listAdmins(userRole)
+              : Promise.resolve([]),
+            userRole === 'admin' || userRole === 'superuser' || userRole === 'doctor'
+              ? repo.listMarketers()
               : Promise.resolve([]),
             repo.listTreatments(),
             userRole !== 'patient'
@@ -123,6 +132,7 @@ function TransactionWorkspace() {
           setDoctors(docs);
           setNurses(nrs);
           setAdmins(adms);
+          setMarketers(mkts);
           setTreatments(trts);
           setPatients(pats);
           setProducts(prods);
@@ -318,7 +328,6 @@ function TransactionWorkspace() {
   return (
     <AppShell
       title="Transaksi"
-      subtitle="Order treatment & produk, pemakaian BHP, dan invoice resmi"
       subNav={subNav}
       activeSubKey={tab}
     >
@@ -328,6 +337,7 @@ function TransactionWorkspace() {
           doctors={doctors}
           nurses={nurses}
           admins={admins}
+          marketers={marketers}
           treatments={treatments}
           products={products}
           productCategories={productCategories}
@@ -423,7 +433,7 @@ function TransactionWorkspace() {
       <ConfirmDialog
         open={Boolean(cancelTarget)}
         title="Batalkan Transaksi?"
-        description={`Transaksi ${cancelTarget?.invoice_number ?? ''} akan ditandai sebagai dibatalkan dan tercatat dalam audit log.`}
+        description={`Transaksi ${cancelTarget?.invoice_number ?? ''} akan dibatalkan.`}
         variant="danger"
         loading={cancelling}
         onConfirm={handleCancelTransaction}

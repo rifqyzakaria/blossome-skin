@@ -251,8 +251,7 @@ export function NursesMaster({
 
       <ConfirmDialog
         open={confirmSave}
-        title={editing ? 'Simpan Perubahan Data Perawat?' : 'Tambah Perawat Baru?'}
-        description="Perawat aktif dapat dipilih sebagai pendamping tindakan di Transaksi serta dihitung di Fee Karyawan."
+        title={editing ? 'Simpan Perubahan?' : 'Tambah Perawat?'}
         loading={busy}
         onConfirm={handleSave}
         onCancel={() => setConfirmSave(false)}

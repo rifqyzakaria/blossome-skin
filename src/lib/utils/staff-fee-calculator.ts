@@ -3,7 +3,9 @@ import type {
   CommissionBasis,
   CommissionScope,
   DoctorDetail,
+  MarketingDetail,
   NurseDetail,
+  PatientDetail,
   Product,
   SalaryScheme,
   StaffFeeRole,
@@ -17,7 +19,7 @@ export type ProrationMode = 'full_month' | 'prorated';
 export interface StaffCreditedLine {
   invoiceNumber: string;
   transactionDatetime: string;
-  itemType: 'treatment' | 'product';
+  itemType: 'treatment' | 'product' | 'referral';
   itemName: string;
   qty: number;
   revenue: number;
@@ -47,6 +49,9 @@ export interface CalculatedStaffFeeRow {
   treatmentCommissionAmount: number;
   productSalesBase: number;
   productCommissionAmount: number;
+  referralPatientCount: number;
+  patientReferralFee: number;
+  referralFeeAmount: number;
   totalCommission: number;
   grossFee: number;
   applyPpn: boolean;
@@ -71,6 +76,7 @@ export interface StaffFeeCalculationResult {
     totalAllowance: number;
     totalTreatmentCommission: number;
     totalProductCommission: number;
+    totalReferralFee: number;
     totalCommission: number;
     totalPpn: number;
     totalPph: number;
@@ -186,9 +192,10 @@ function buildActiveStaffRoster(params: {
   doctors: readonly DoctorDetail[];
   nurses: readonly NurseDetail[];
   admins: readonly AdminDetail[];
+  marketers?: readonly MarketingDetail[];
   rules?: readonly StaffFeeRule[];
 }): RosterStaffMember[] {
-  const { doctors, nurses, admins, rules = [] } = params;
+  const { doctors, nurses, admins, marketers = [], rules = [] } = params;
   const roster: RosterStaffMember[] = [
     ...doctors
       .filter((d) => d.is_active)
@@ -214,6 +221,14 @@ function buildActiveStaffRoster(params: {
         name: a.full_name,
         subtitle: `${a.position} • ${a.shift}`,
       })),
+    ...marketers
+      .filter((m) => m.is_active)
+      .map((m) => ({
+        id: m.id,
+        role: 'marketing' as const,
+        name: m.full_name,
+        subtitle: `Marketing • ${m.referral_code}`,
+      })),
   ];
 
   // Include active rules whose staff record may have been deactivated or customized
@@ -230,7 +245,9 @@ function buildActiveStaffRoster(params: {
             ? 'Dokter'
             : rule.staff_role === 'nurse'
               ? 'Perawat'
-              : 'Admin',
+              : rule.staff_role === 'marketing'
+                ? 'Marketing'
+                : 'Admin',
       });
       rosterKeys.add(key);
     }
@@ -261,6 +278,8 @@ export function calculateStaffFees(params: {
   doctors: readonly DoctorDetail[];
   nurses: readonly NurseDetail[];
   admins: readonly AdminDetail[];
+  marketers?: readonly MarketingDetail[];
+  patients?: readonly PatientDetail[];
   rules: readonly StaffFeeRule[];
   transactions: readonly TransactionRecord[];
   treatments: readonly Treatment[];
@@ -273,6 +292,8 @@ export function calculateStaffFees(params: {
     doctors,
     nurses,
     admins,
+    marketers = [],
+    patients = [],
     rules,
     transactions,
     treatments,
@@ -284,6 +305,8 @@ export function calculateStaffFees(params: {
 
   const treatmentMap = new Map(treatments.map((t) => [t.id, t]));
   const productMap = new Map(products.map((p) => [p.id, p]));
+  const marketerMap = new Map(marketers.map((m) => [m.id, m]));
+  const patientMap = new Map(patients.map((p) => [p.id, p]));
   const ruleByKey = new Map<string, StaffFeeRule>();
   for (const r of rules) {
     if (r.is_active) {
@@ -294,22 +317,27 @@ export function calculateStaffFees(params: {
   const paidTxs = transactions.filter((tx) => txInPeriod(tx, dateFrom, dateTo));
   const { periodDays, factor } = getProrationFactor(dateFrom, dateTo, prorationMode);
 
-  const roster = buildActiveStaffRoster({ doctors, nurses, admins, rules });
+  const roster = buildActiveStaffRoster({ doctors, nurses, admins, marketers, rules });
 
   const rows: CalculatedStaffFeeRow[] = roster.map((member) => {
     const rule = ruleByKey.get(`${member.role}:${member.id}`);
+    const marketer = member.role === 'marketing' ? marketerMap.get(member.id) : undefined;
     const salaryScheme: SalaryScheme =
       rule?.salary_scheme ??
-      (member.role === 'doctor' ? 'commission_only' : 'monthly_net');
+      (member.role === 'marketing'
+        ? 'per_patient_referral'
+        : member.role === 'doctor'
+          ? 'commission_only'
+          : 'monthly_net');
     const commissionBasis: CommissionBasis = rule?.commission_basis ?? 'revenue';
     const commissionScope: CommissionScope =
       rule?.commission_scope ??
       (member.role === 'admin' ? 'all_clinic_sales' : 'assigned_only');
 
-    // Strict 2-mode payroll rule: only `monthly_net` carries base salary + allowance;
-    // any other scheme computes salary strictly from percentage commission on sales under the member's name.
-    const hasSalaryPart = salaryScheme === 'monthly_net';
-    const hasCommissionPart = !hasSalaryPart;
+    const isReferralMode =
+      member.role === 'marketing' || salaryScheme === 'per_patient_referral';
+    const hasSalaryPart = !isReferralMode && salaryScheme === 'monthly_net';
+    const hasCommissionPart = !isReferralMode && !hasSalaryPart;
 
     const baseMonthlySalary = hasSalaryPart ? (rule?.base_monthly_salary ?? 0) : 0;
     const allowanceMonthly = hasSalaryPart ? (rule?.allowance_amount ?? 0) : 0;
@@ -324,14 +352,44 @@ export function calculateStaffFees(params: {
       ? (rule?.product_commission_pct ?? 0)
       : 0;
 
+    const patientReferralFee = isReferralMode
+      ? rule
+        ? rule.patient_referral_fee
+        : (marketer?.default_patient_fee ?? 0)
+      : 0;
+
     let treatmentSalesBase = 0;
     let productSalesBase = 0;
     let treatmentCommissionAmount = 0;
     let productCommissionAmount = 0;
+    let referralPatientCount = 0;
+    let referralFeeAmount = 0;
     const creditedTxIds = new Set<string>();
     const creditedItems: StaffCreditedLine[] = [];
 
-    if (hasCommissionPart && (treatmentCommissionPct > 0 || productCommissionPct > 0)) {
+    if (isReferralMode) {
+      for (const tx of paidTxs) {
+        const patient = patientMap.get(tx.patient_id);
+        const matchedMarketingId = tx.marketing_id ?? patient?.referred_by_marketing_id ?? null;
+        if (matchedMarketingId !== member.id) continue;
+
+        referralPatientCount += 1;
+        referralFeeAmount += patientReferralFee;
+        creditedTxIds.add(tx.id);
+        creditedItems.push({
+          invoiceNumber: tx.invoice_number,
+          transactionDatetime: tx.transaction_datetime,
+          itemType: 'referral',
+          itemName: patient?.full_name ?? 'Pasien Referral',
+          qty: 1,
+          revenue: tx.grand_total,
+          cost: 0,
+          basisAmount: tx.grand_total,
+          commissionPct: 0,
+          commissionAmount: patientReferralFee,
+        });
+      }
+    } else if (hasCommissionPart && (treatmentCommissionPct > 0 || productCommissionPct > 0)) {
       for (const tx of paidTxs) {
         let txCredited = false;
         for (const item of tx.items) {
@@ -385,7 +443,8 @@ export function calculateStaffFees(params: {
       }
     }
 
-    const totalCommission = treatmentCommissionAmount + productCommissionAmount;
+    const totalCommission =
+      treatmentCommissionAmount + productCommissionAmount + referralFeeAmount;
     const grossFee = baseSalaryAmount + allowanceAmount + totalCommission;
     const applyPpn = Boolean(rule?.apply_ppn);
     const ppnPct = applyPpn ? (rule?.ppn_pct ?? 0) : 0;
@@ -417,6 +476,9 @@ export function calculateStaffFees(params: {
       treatmentCommissionAmount,
       productSalesBase,
       productCommissionAmount,
+      referralPatientCount,
+      patientReferralFee,
+      referralFeeAmount,
       totalCommission,
       grossFee,
       applyPpn,
@@ -439,6 +501,7 @@ export function calculateStaffFees(params: {
       acc.totalAllowance += row.allowanceAmount;
       acc.totalTreatmentCommission += row.treatmentCommissionAmount;
       acc.totalProductCommission += row.productCommissionAmount;
+      acc.totalReferralFee += row.referralFeeAmount;
       acc.totalCommission += row.totalCommission;
       acc.totalPpn += row.ppnAmount;
       acc.totalPph += row.pphAmount;
@@ -451,6 +514,7 @@ export function calculateStaffFees(params: {
       totalAllowance: 0,
       totalTreatmentCommission: 0,
       totalProductCommission: 0,
+      totalReferralFee: 0,
       totalCommission: 0,
       totalPpn: 0,
       totalPph: 0,
@@ -595,7 +659,13 @@ export function calculatePerformerProfitSummary(params: {
       staffName: member?.name ?? fallbackName ?? 'Staf Klinik',
       subtitle:
         member?.subtitle ??
-        (role === 'doctor' ? 'Dokter' : role === 'nurse' ? 'Perawat' : 'Admin'),
+        (role === 'doctor'
+          ? 'Dokter'
+          : role === 'nurse'
+            ? 'Perawat'
+            : role === 'marketing'
+              ? 'Marketing'
+              : 'Admin'),
       txIds: new Set<string>(),
       treatmentQty: 0,
       productQty: 0,

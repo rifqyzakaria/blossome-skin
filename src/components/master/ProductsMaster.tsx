@@ -433,7 +433,6 @@ export function ProductsMaster({
       <ConfirmDialog
         open={confirmSaveProd}
         title={editingProd ? 'Simpan Perubahan Produk?' : 'Tambah Produk Baru?'}
-        description="Perubahan harga dan stok produk akan tersinkronisasi ke kasir."
         loading={busy}
         onConfirm={handleSaveProduct}
         onCancel={() => setConfirmSaveProd(false)}
@@ -442,7 +441,6 @@ export function ProductsMaster({
       <ConfirmDialog
         open={confirmSaveCat}
         title="Tambah Kategori Produk?"
-        description="Kategori baru akan langsung tersedia pada pilihan produk."
         loading={busy}
         onConfirm={handleSaveCategory}
         onCancel={() => setConfirmSaveCat(false)}

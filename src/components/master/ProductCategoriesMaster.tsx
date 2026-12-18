@@ -243,7 +243,6 @@ export function ProductCategoriesMaster({
       <ConfirmDialog
         open={confirmSave}
         title={editing ? 'Simpan Perubahan Kategori?' : 'Tambah Kategori Produk?'}
-        description="Kategori aktif langsung tersedia pada form Produk Skincare."
         loading={busy}
         onConfirm={handleSave}
         onCancel={() => setConfirmSave(false)}

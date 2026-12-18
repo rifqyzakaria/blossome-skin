@@ -13,6 +13,7 @@ import type {
   BhpItem,
   CashflowLedgerEntry,
   DoctorDetail,
+  MarketingDetail,
   NurseDetail,
   PatientDetail,
   Product,
@@ -75,6 +76,7 @@ function ReportsWorkspace() {
   const [doctors, setDoctors] = useState<DoctorDetail[]>([]);
   const [nurses, setNurses] = useState<NurseDetail[]>([]);
   const [admins, setAdmins] = useState<AdminDetail[]>([]);
+  const [marketers, setMarketers] = useState<MarketingDetail[]>([]);
   const [staffFeeRules, setStaffFeeRules] = useState<StaffFeeRule[]>([]);
   const [patients, setPatients] = useState<PatientDetail[]>([]);
 
@@ -103,7 +105,7 @@ function ReportsWorkspace() {
     if (!session.profile || !canViewReports) return;
     const repo = getClinicRepository();
     try {
-      const [txs, apts, trts, prods, prodCats, bhps, docs, pats, cfs, nrs, adms, feeRules] =
+      const [txs, apts, trts, prods, prodCats, bhps, docs, pats, cfs, nrs, adms, mkts, feeRules] =
         await Promise.all([
           repo.listTransactionsForRole(session),
           repo.listAppointmentsForRole(session),
@@ -118,6 +120,7 @@ function ReportsWorkspace() {
           isAdminOrSu ? repo.listCashflowLedger() : Promise.resolve([]),
           canReadCost ? repo.listNurses() : Promise.resolve([]),
           canReadCost && role ? repo.listAdmins(role) : Promise.resolve([]),
+          canReadCost ? repo.listMarketers() : Promise.resolve([]),
           canReadCost ? repo.listStaffFeeRules() : Promise.resolve([]),
         ]);
       setTransactions(txs);
@@ -131,6 +134,7 @@ function ReportsWorkspace() {
       setCashflow(cfs);
       setNurses(nrs);
       setAdmins(adms);
+      setMarketers(mkts);
       setStaffFeeRules(feeRules);
     } catch (err) {
       pushToast(
@@ -200,7 +204,6 @@ function ReportsWorkspace() {
   return (
     <AppShell
       title="Laporan"
-      subtitle="Analitik penjualan, laba rugi (HPP), fee karyawan, produk, BHP & arus kas"
       subNav={subNav}
       activeSubKey={tab}
     >
@@ -221,6 +224,7 @@ function ReportsWorkspace() {
           doctors={doctors}
           nurses={nurses}
           admins={admins}
+          marketers={marketers}
           staffFeeRules={staffFeeRules}
           patients={patients}
         />

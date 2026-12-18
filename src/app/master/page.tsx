@@ -12,6 +12,7 @@ import type {
   AdminDetail,
   BhpItem,
   DoctorDetail,
+  MarketingDetail,
   NurseDetail,
   PatientDetail,
   Product,
@@ -40,6 +41,10 @@ const AdminsMaster = dynamic(
 );
 const NursesMaster = dynamic(
   () => import('@/components/master/NursesMaster').then((m) => m.NursesMaster),
+  { ssr: false, loading: () => <TabSkeleton /> },
+);
+const MarketersMaster = dynamic(
+  () => import('@/components/master/MarketersMaster').then((m) => m.MarketersMaster),
   { ssr: false, loading: () => <TabSkeleton /> },
 );
 const PatientsMaster = dynamic(
@@ -81,6 +86,7 @@ type MasterTab =
   | 'doctors'
   | 'admins'
   | 'nurses'
+  | 'marketers'
   | 'patients'
   | 'treatments'
   | 'treatment_categories'
@@ -109,6 +115,9 @@ function MasterDataWorkspace() {
     if (can('nurses', 'read') || role === 'superuser') {
       list.push({ key: 'nurses', label: 'Perawat' });
     }
+    if (can('marketers', 'read') || role === 'superuser') {
+      list.push({ key: 'marketers', label: 'Marketing' });
+    }
     if (can('patients', 'read')) list.push({ key: 'patients', label: 'Pasien' });
     if (can('treatments', 'read')) {
       list.push({ key: 'treatments', label: 'Treatment' });
@@ -131,6 +140,7 @@ function MasterDataWorkspace() {
   const [doctors, setDoctors] = useState<DoctorDetail[]>([]);
   const [admins, setAdmins] = useState<AdminDetail[]>([]);
   const [nurses, setNurses] = useState<NurseDetail[]>([]);
+  const [marketers, setMarketers] = useState<MarketingDetail[]>([]);
   const [patients, setPatients] = useState<PatientDetail[]>([]);
   const [treatments, setTreatments] = useState<Treatment[]>([]);
   const [treatmentCategories, setTreatmentCategories] = useState<TreatmentCategoryItem[]>([]);
@@ -169,6 +179,8 @@ function MasterDataWorkspace() {
           return can('additional_fees', 'read') || role === 'superuser';
         case 'nurses':
           return can('nurses', 'read') || role === 'superuser';
+        case 'marketers':
+          return can('marketers', 'read') || role === 'superuser';
         default:
           return can(targetTab, 'read');
       }
@@ -195,12 +207,23 @@ function MasterDataWorkspace() {
           case 'nurses':
             setNurses(await repo.listNurses());
             break;
+          case 'marketers':
+            setMarketers(await repo.listMarketers());
+            break;
           case 'patients': {
-            const list = await repo.listPatients();
+            const [list, mkts] = await Promise.all([
+              repo.listPatients(),
+              userRole === 'admin' || userRole === 'superuser' || userRole === 'marketing'
+                ? repo.listMarketers()
+                : Promise.resolve([]),
+            ]);
+            setMarketers(mkts);
             setPatients(
               userRole === 'patient' && session.patientDetail
                 ? list.filter((p) => p.id === session.patientDetail?.id)
-                : list,
+                : userRole === 'marketing' && session.marketingDetail
+                  ? list.filter((p) => p.referred_by_marketing_id === session.marketingDetail?.id)
+                  : list,
             );
             break;
           }
@@ -270,7 +293,6 @@ function MasterDataWorkspace() {
   return (
     <AppShell
       title="Master Data"
-      subtitle="SDM, pasien, treatment, produk, kategori, BHP & biaya opsional"
       subNav={subNav}
       activeSubKey={tab}
     >
@@ -304,9 +326,21 @@ function MasterDataWorkspace() {
         />
       )}
 
+      {tab === 'marketers' && (can('marketers', 'read') || role === 'superuser') && (
+        <MarketersMaster
+          marketers={marketers}
+          canCreate={role === 'superuser' || can('marketers', 'create')}
+          canUpdate={role === 'superuser' || can('marketers', 'update')}
+          canDelete={role === 'superuser' || can('marketers', 'delete')}
+          onChanged={refreshActiveTab}
+        />
+      )}
+
       {tab === 'patients' && can('patients', 'read') && (
         <PatientsMaster
           patients={patients}
+          marketers={marketers}
+          lockedMarketingId={role === 'marketing' ? (session.marketingDetail?.id ?? null) : null}
           canCreate={can('patients', 'create')}
           canUpdate={can('patients', 'update')}
           canDelete={can('patients', 'delete')}

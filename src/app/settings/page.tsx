@@ -142,7 +142,6 @@ function SettingsWorkspace() {
   return (
     <AppShell
       title="Pengaturan"
-      subtitle="Keamanan password, tampilan, urutan menu & audit"
       subNav={subNav}
       activeSubKey={tab}
     >

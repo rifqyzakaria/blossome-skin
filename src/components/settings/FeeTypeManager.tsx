@@ -115,14 +115,9 @@ export function FeeTypeManager({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Receipt className="h-4 w-4 text-accent" />
-          <div>
-            <h2 className="font-display text-xl font-semibold">
-              Master Komponen Biaya Opsional (Superuser Only)
-            </h2>
-            <p className="text-xs text-ink-muted">
-              Biaya tambahan seperti Transportasi atau Home Care yang dapat dipilih saat transaksi
-            </p>
-          </div>
+          <h2 className="font-display text-xl font-semibold">
+            Biaya Tambahan
+          </h2>
         </div>
         {canManage && (
           <Button size="sm" onClick={() => openForm()}>
@@ -209,8 +204,7 @@ export function FeeTypeManager({
 
       <ConfirmDialog
         open={confirmSave}
-        title="Simpan Komponen Biaya Opsional?"
-        description="Komponen biaya ini akan muncul di modul Transaksi untuk Admin dan Dokter."
+        title="Simpan Biaya Tambahan?"
         loading={busy}
         onConfirm={handleSave}
         onCancel={() => setConfirmSave(false)}

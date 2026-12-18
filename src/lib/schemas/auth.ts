@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { refinePasswordMatch, strongPasswordSchema, uuidSchema } from './common';
 
 export const LoginSchema = z.object({
-  email: z.string().email('Masukkan alamat email yang valid'),
+  identifier: z.string().trim().min(3, 'Masukkan username, email, atau no. HP'),
   password: z.string().min(6, 'Password minimal 6 karakter'),
 });
 

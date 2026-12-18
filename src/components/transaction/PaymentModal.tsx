@@ -106,8 +106,8 @@ export function PaymentModal({
       <Modal
         open={open}
         onClose={onClose}
-        title="Penyelesaian Pembayaran"
-        subtitle={`Tagihan untuk ${patientName} (${itemCount} item)`}
+        title="Pembayaran"
+        subtitle={`${patientName} • ${itemCount} item`}
         footer={
           <>
             <Button variant="secondary" onClick={onClose}>
@@ -205,8 +205,7 @@ export function PaymentModal({
 
       <ConfirmDialog
         open={confirmOpen}
-        title="Konfirmasi Finalisasi Transaksi"
-        description="Transaksi akan disimpan secara atomik: memotong stok produk & BHP, mencatat arus kas, dan menerbitkan invoice resmi."
+        title="Konfirmasi Pembayaran & Closed Bill"
         summary={[
           { label: 'Pasien', value: patientName },
           {

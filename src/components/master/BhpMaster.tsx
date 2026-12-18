@@ -267,7 +267,6 @@ export function BhpMaster({
       <ConfirmDialog
         open={confirmSave}
         title={editing ? 'Simpan Perubahan BHP?' : 'Tambah Item BHP?'}
-        description="Nilai per satuan BHP akan digunakan pada kalkulasi beban pemakaian tindakan."
         loading={busy}
         onConfirm={handleSave}
         onCancel={() => setConfirmSave(false)}

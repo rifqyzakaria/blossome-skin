@@ -21,6 +21,7 @@ import type {
   BhpItem,
   CashflowLedgerEntry,
   DoctorDetail,
+  MarketingDetail,
   NurseDetail,
   PatientDetail,
   PaymentMethod,
@@ -77,6 +78,7 @@ interface ReportsAnalyticsViewProps {
   doctors: DoctorDetail[];
   nurses?: NurseDetail[];
   admins?: AdminDetail[];
+  marketers?: MarketingDetail[];
   staffFeeRules?: StaffFeeRule[];
   patients: PatientDetail[];
 }
@@ -100,8 +102,10 @@ function countCalendarDays(fromIso: string, toIso: string): number | null {
 
 const ROLE_LABELS: Record<UserRole, string> = {
   superuser: 'Superuser',
-  admin: 'Admin Management',
+  admin: 'Admin',
   doctor: 'Dokter',
+  nurse: 'Perawat',
+  marketing: 'Marketing',
   patient: 'Pasien',
 };
 
@@ -130,6 +134,7 @@ export function ReportsAnalyticsView({
   doctors,
   nurses = [],
   admins = [],
+  marketers = [],
   staffFeeRules = [],
   patients,
 }: ReportsAnalyticsViewProps) {
@@ -491,6 +496,8 @@ export function ReportsAnalyticsView({
             doctors,
             nurses,
             admins,
+            marketers,
+            patients,
             rules: staffFeeRules,
             transactions: paidTx,
             treatments,
@@ -500,7 +507,20 @@ export function ReportsAnalyticsView({
             prorationMode: 'full_month',
           })
         : null,
-    [canReadCost, doctors, nurses, admins, staffFeeRules, paidTx, treatments, products, dateFrom, dateTo],
+    [
+      canReadCost,
+      doctors,
+      nurses,
+      admins,
+      marketers,
+      patients,
+      staffFeeRules,
+      paidTx,
+      treatments,
+      products,
+      dateFrom,
+      dateTo,
+    ],
   );
 
   const profitSummary = useMemo(() => {
@@ -1394,14 +1414,15 @@ export function ReportsAnalyticsView({
       {/* TAB 3: TREATMENTS */}
       {activeTab === 'treatments' && (
         <div className="space-y-6">
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
             {(
               [
-                ['booked', 'Booked'],
-                ['checked_in', 'Checked-In'],
-                ['in_treatment', 'In Treatment'],
-                ['completed', 'Completed'],
-                ['cancelled', 'Cancelled / No-Show'],
+                ['booked', 'Booking'],
+                ['checked_in', 'Check-In'],
+                ['in_treatment', 'Treatment'],
+                ['awaiting_payment', 'Siap Bayar'],
+                ['completed', 'Closed Bill'],
+                ['cancelled', 'Batal / No-Show'],
               ] as const
             ).map(([status, label]) => {
               const count =

@@ -16,14 +16,7 @@ export function AuditLogViewer({ logs }: { logs: AuditLogEntry[] }) {
     <div className="space-y-4">
       <div className="flex items-center gap-2">
         <FileSearch className="h-4 w-4 text-accent" />
-        <div>
-          <h2 className="font-display text-xl font-semibold">
-            Immutable Audit Trail (ISO/IEC 27001)
-          </h2>
-          <p className="text-xs text-ink-muted">
-            Log otomatis pada tabel transactions, appointments, dan doctor_schedules
-          </p>
-        </div>
+        <h2 className="font-display text-xl font-semibold">Audit Log</h2>
       </div>
 
       <DataTable

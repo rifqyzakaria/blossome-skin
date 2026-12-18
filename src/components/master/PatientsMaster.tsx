@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { Eye, Pencil, Plus, Trash2 } from 'lucide-react';
-import { PatientInputSchema, type PatientDetail } from '@/lib/schemas';
+import { PatientInputSchema, type MarketingDetail, type PatientDetail } from '@/lib/schemas';
 import { getClinicRepository } from '@/lib/services/clinic-repository';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -14,6 +14,8 @@ import { useToast } from '@/components/ui/ToastProvider';
 
 interface PatientsMasterProps {
   patients: PatientDetail[];
+  marketers?: MarketingDetail[];
+  lockedMarketingId?: string | null;
   canCreate: boolean;
   canUpdate: boolean;
   canDelete: boolean;
@@ -22,6 +24,8 @@ interface PatientsMasterProps {
 
 export function PatientsMaster({
   patients,
+  marketers = [],
+  lockedMarketingId = null,
   canCreate,
   canUpdate,
   canDelete,
@@ -41,11 +45,14 @@ export function PatientsMaster({
   const [allergies, setAllergies] = useState('Tidak ada');
   const [skinType, setSkinType] = useState('Normal');
   const [clinicalNotes, setClinicalNotes] = useState('');
+  const [referredMarketingId, setReferredMarketingId] = useState<string>('');
   const [isActive, setIsActive] = useState(true);
 
   const [confirmSave, setConfirmSave] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<PatientDetail | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const marketerNameMap = new Map(marketers.map((m) => [m.id, m.full_name]));
 
   const openForm = (pat?: PatientDetail) => {
     setEditing(pat ?? null);
@@ -58,6 +65,9 @@ export function PatientsMaster({
     setAllergies(pat?.allergies ?? 'Tidak ada');
     setSkinType(pat?.skin_type ?? 'Normal');
     setClinicalNotes(pat?.clinical_notes ?? '');
+    setReferredMarketingId(
+      lockedMarketingId ?? pat?.referred_by_marketing_id ?? '',
+    );
     setIsActive(pat?.is_active ?? true);
     setModalOpen(true);
   };
@@ -73,6 +83,8 @@ export function PatientsMaster({
       allergies: allergies.trim() || 'Tidak ada',
       skin_type: skinType.trim() || 'Normal',
       clinical_notes: clinicalNotes.trim(),
+      referred_by_marketing_id:
+        lockedMarketingId ?? (referredMarketingId ? referredMarketingId : null),
       is_active: isActive,
       mr_number: editing?.mr_number,
     });
@@ -165,8 +177,17 @@ export function PatientsMaster({
           },
           {
             key: 'phone',
-            header: 'Telepon / WA',
-            render: (p) => <span className="text-xs tabular-nums">{p.phone}</span>,
+            header: 'Telepon / Referral',
+            render: (p) => (
+              <div className="text-xs">
+                <p className="tabular-nums">{p.phone}</p>
+                {p.referred_by_marketing_id && (
+                  <p className="text-[11px] text-accent">
+                    {marketerNameMap.get(p.referred_by_marketing_id) ?? 'Referral'}
+                  </p>
+                )}
+              </div>
+            ),
           },
           {
             key: 'actions',
@@ -254,11 +275,7 @@ export function PatientsMaster({
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         title={editing ? 'Edit Biodata Pasien' : 'Registrasi Pasien Baru'}
-        subtitle={
-          editing
-            ? `No. RM: ${editing.mr_number}`
-            : 'No. Rekam Medis RM-YYYY-XXXX dibuat otomatis'
-        }
+        subtitle={editing ? `No. RM: ${editing.mr_number}` : undefined}
         footer={
           <>
             <Button variant="secondary" onClick={() => setModalOpen(false)}>
@@ -322,13 +339,30 @@ export function PatientsMaster({
               onChange={(e) => setClinicalNotes(e.target.value)}
             />
           </Field>
+          {marketers.length > 0 && (
+            <Field label="Marketing / Referral">
+              <SelectInput
+                value={lockedMarketingId ?? referredMarketingId}
+                disabled={Boolean(lockedMarketingId)}
+                onChange={(e) => setReferredMarketingId(e.target.value)}
+              >
+                <option value="">Tanpa Referral</option>
+                {marketers
+                  .filter((m) => m.is_active)
+                  .map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.full_name} ({m.referral_code})
+                    </option>
+                  ))}
+              </SelectInput>
+            </Field>
+          )}
         </div>
       </Modal>
 
       <ConfirmDialog
         open={confirmSave}
         title={editing ? 'Simpan Perubahan Pasien?' : 'Daftarkan Pasien Baru?'}
-        description="Data rekam medis, alergi, dan tipe kulit akan disimpan ke database klinik."
         loading={busy}
         onConfirm={handleSave}
         onCancel={() => setConfirmSave(false)}

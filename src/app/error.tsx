@@ -22,14 +22,11 @@ export default function AppErrorBoundary({ error, reset }: RouteErrorProps) {
     <div className="min-h-screen bg-canvas text-ink-primary flex items-center justify-center p-6">
       <div className="w-full max-w-md bg-surface border border-hairline rounded-2xl p-6 space-y-5">
         <div className="space-y-3">
-          <BrandLogo variant="lockup" size="sm" subtitle="Clinic Management System" />
+          <BrandLogo variant="lockup" size="sm" />
           <div className="space-y-1.5 pt-1">
             <h1 className="font-display text-2xl font-semibold text-ink-primary">
               Terjadi kendala saat memuat halaman
             </h1>
-            <p className="text-sm text-ink-secondary leading-relaxed">
-              Muat ulang tampilan ini untuk melanjutkan sesi klinik Anda secara aman.
-            </p>
           </div>
         </div>
 

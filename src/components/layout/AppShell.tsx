@@ -27,11 +27,14 @@ import { formatDateTimeWIB } from '@/lib/utils/date';
 import { Badge } from '@/components/ui/Badge';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { useToast } from '@/components/ui/ToastProvider';
+import { NotificationBell } from './NotificationBell';
 
 const ROLE_LABELS: Record<UserRole, string> = {
   superuser: 'Superuser',
-  admin: 'Admin Management',
+  admin: 'Admin',
   doctor: 'Dokter',
+  nurse: 'Perawat',
+  marketing: 'Marketing',
   patient: 'Pasien',
 };
 
@@ -207,8 +210,10 @@ export function AppShell({
   const navCatalog = useMemo<Record<MenuKey, NavMeta>>(() => {
     const isAdminOrSu = role === 'admin' || role === 'superuser';
     const isDoctor = role === 'doctor';
+    const isNurse = role === 'nurse';
+    const isMarketing = role === 'marketing';
     const isPatient = role === 'patient';
-    const canCreateTx = can('transaction', 'create') && !isPatient;
+    const canCreateTx = can('transaction', 'create') && !isPatient && !isMarketing && !isNurse;
 
     const masterSubItems: SidebarSubItem[] = [];
     if (can('doctors', 'read')) {
@@ -219,6 +224,9 @@ export function AppShell({
     }
     if (can('nurses', 'read') || role === 'superuser') {
       masterSubItems.push({ key: 'nurses', label: 'Perawat', href: '/master?tab=nurses' });
+    }
+    if (can('marketers', 'read') || role === 'superuser') {
+      masterSubItems.push({ key: 'marketers', label: 'Marketing', href: '/master?tab=marketers' });
     }
     if (can('patients', 'read')) {
       masterSubItems.push({ key: 'patients', label: 'Pasien', href: '/master?tab=patients' });
@@ -255,20 +263,24 @@ export function AppShell({
     }
 
     const appointmentSubItems: SidebarSubItem[] = [];
-    if (!isDoctor) {
+    if (!isDoctor && !isNurse) {
       appointmentSubItems.push({
         key: 'book',
-        label: 'Booking Slot Kosong',
+        label: 'Booking Slot',
         href: '/appointment?tab=book',
       });
     }
     appointmentSubItems.push({
       key: 'list',
       label: isDoctor
-        ? 'Pasien Terbooking'
-        : isPatient
-          ? 'Booking Saya'
-          : 'Riwayat & Antrean',
+        ? 'Antrean Pasien'
+        : isNurse
+          ? 'Antrean Tindakan'
+          : isPatient
+            ? 'Booking Saya'
+            : isMarketing
+              ? 'Pasien Referral'
+              : 'Daftar Antrean',
       href: '/appointment?tab=list',
     });
     if (isAdminOrSu) {
@@ -321,11 +333,16 @@ export function AppShell({
       });
     }
 
-    const staffFeeSubItems: SidebarSubItem[] = [
-      { key: 'summary', label: 'Hitung & Slip Fee', href: '/staff-fees?tab=summary' },
-      { key: 'rules', label: 'Aturan Gaji & %', href: '/staff-fees?tab=rules' },
-      { key: 'payouts', label: 'Riwayat Pembayaran', href: '/staff-fees?tab=payouts' },
-    ];
+    const staffFeeSubItems: SidebarSubItem[] = isAdminOrSu
+      ? [
+          { key: 'summary', label: 'Hitung & Slip Fee', href: '/staff-fees?tab=summary' },
+          { key: 'rules', label: 'Aturan Fee & Gaji', href: '/staff-fees?tab=rules' },
+          { key: 'payouts', label: 'Riwayat Pembayaran', href: '/staff-fees?tab=payouts' },
+        ]
+      : [
+          { key: 'summary', label: 'Ringkasan Fee', href: '/staff-fees?tab=summary' },
+          { key: 'payouts', label: 'Riwayat Pembayaran', href: '/staff-fees?tab=payouts' },
+        ];
 
     const userSubItems: SidebarSubItem[] = [
       { key: 'accounts', label: 'Daftar Akun User', href: '/users?tab=accounts' },
@@ -419,9 +436,9 @@ export function AppShell({
     const hasAnyMasterRead = (navCatalog.master.children?.length ?? 0) > 0;
     const canViewReports =
       profile.role === 'superuser' ||
-      can('reports', 'read') ||
       profile.role === 'admin' ||
-      profile.role === 'doctor';
+      profile.role === 'doctor' ||
+      can('reports', 'read');
     const canViewUsers =
       profile.role === 'superuser' ||
       profile.role === 'admin' ||
@@ -435,17 +452,20 @@ export function AppShell({
         case 'appointment':
           return can('appointment', 'read');
         case 'transaction':
-          return can('transaction', 'read');
+          return profile.role !== 'nurse' && can('transaction', 'read');
         case 'staff_fees':
           return (
             profile.role === 'superuser' ||
             profile.role === 'admin' ||
+            profile.role === 'doctor' ||
+            profile.role === 'nurse' ||
+            profile.role === 'marketing' ||
             can('staff_fees', 'read')
           );
         case 'reports':
           return canViewReports;
         case 'master':
-          return hasAnyMasterRead;
+          return profile.role !== 'nurse' && hasAnyMasterRead;
         case 'users':
           return canViewUsers;
         case 'settings':
@@ -528,7 +548,7 @@ export function AppShell({
         className="block px-1.5 shrink-0 mb-5 rounded-xl hover:opacity-90 luxury-transition"
         onClick={() => setDrawerOpen(false)}
       >
-        <BrandLogo variant="lockup" size="sm" subtitle="Aesthetic Clinic" />
+        <BrandLogo variant="lockup" size="sm" />
       </Link>
 
       <nav
@@ -647,9 +667,11 @@ export function AppShell({
             <Badge tone={profile.role === 'superuser' ? 'accent' : 'neutral'}>
               {ROLE_LABELS[profile.role]}
             </Badge>
-            <span className="text-[10px] uppercase tracking-wider text-ink-muted">
-              {session.mode === 'supabase' ? 'Live DB' : 'Demo'}
-            </span>
+            {profile.username && (
+              <span className="text-[11px] text-ink-muted truncate">
+                @{profile.username}
+              </span>
+            )}
           </div>
           <p className="text-sm font-medium text-ink-primary truncate pt-1">
             {profile.full_name}
@@ -715,11 +737,6 @@ export function AppShell({
                 <h1 className="font-display text-xl sm:text-2xl font-semibold text-ink-primary truncate leading-none tracking-tight">
                   {title}
                 </h1>
-                {!hasSubNav && subtitle && (
-                  <p className="hidden xl:inline-block text-xs text-ink-muted truncate">
-                    {subtitle}
-                  </p>
-                )}
               </div>
             </div>
 
@@ -780,6 +797,7 @@ export function AppShell({
 
             <div className="flex items-center gap-2 shrink-0 order-2 md:order-3">
               <WibClock />
+              <NotificationBell />
               <button
                 type="button"
                 onClick={() => void handleToggleMode()}

@@ -21,10 +21,11 @@ const STATUS_BADGE: Record<
   AppointmentStatus,
   { label: string; tone: 'neutral' | 'accent' | 'success' | 'warning' | 'danger' }
 > = {
-  booked: { label: 'Booked', tone: 'neutral' },
-  checked_in: { label: 'Checked-In', tone: 'accent' },
-  in_treatment: { label: 'In-Treatment', tone: 'warning' },
-  completed: { label: 'Completed', tone: 'success' },
+  booked: { label: 'Booking', tone: 'neutral' },
+  checked_in: { label: 'Check-In', tone: 'accent' },
+  in_treatment: { label: 'Treatment', tone: 'warning' },
+  awaiting_payment: { label: 'Siap Bayar', tone: 'accent' },
+  completed: { label: 'Closed Bill', tone: 'success' },
   cancelled: { label: 'Dibatalkan', tone: 'danger' },
   no_show: { label: 'No-Show', tone: 'danger' },
 };
@@ -87,19 +88,19 @@ export function DoctorDashboard({
           <p className="text-[11px] text-ink-secondary mt-1 truncate">{doctorName}</p>
         </div>
         <div className="bg-surface border border-hairline rounded-2xl p-5">
-          <p className="text-xs text-ink-muted">Antrean Menunggu (Booked)</p>
+          <p className="text-xs text-ink-muted">Menunggu</p>
           <p className="font-display text-3xl font-semibold tabular-nums mt-2 text-accent">
             {counts.booked}
           </p>
         </div>
         <div className="bg-surface border border-hairline rounded-2xl p-5">
-          <p className="text-xs text-ink-muted">Sedang Tindakan (In-Treatment)</p>
+          <p className="text-xs text-ink-muted">Treatment</p>
           <p className="font-display text-3xl font-semibold tabular-nums mt-2">
             {counts.inTreatment}
           </p>
         </div>
         <div className="bg-surface border border-hairline rounded-2xl p-5">
-          <p className="text-xs text-ink-muted">Selesai (Completed)</p>
+          <p className="text-xs text-ink-muted">Selesai</p>
           <p className="font-display text-3xl font-semibold tabular-nums mt-2 text-emerald-600">
             {counts.completed}
           </p>
@@ -109,14 +110,9 @@ export function DoctorDashboard({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-8 bg-surface border border-hairline rounded-2xl overflow-hidden">
           <div className="px-6 py-4 border-b border-hairline flex items-center justify-between">
-            <div>
-              <h2 className="font-display text-xl font-semibold">
-                Antrean Pasien Terbooking Hari Ini
-              </h2>
-              <p className="text-xs text-ink-muted">
-                Hanya menampilkan pasien yang sudah melakukan booking pada jadwal Anda
-              </p>
-            </div>
+            <h2 className="font-display text-xl font-semibold">
+              Antrean Pasien Hari Ini
+            </h2>
             <Link href="/appointment">
               <Button size="sm" variant="secondary">
                 Semua Jadwal
@@ -159,19 +155,19 @@ export function DoctorDashboard({
                     </div>
 
                     <div className="flex items-center gap-2">
-                      {(apt.status === 'booked' || apt.status === 'checked_in') && (
+                      {apt.status === 'checked_in' && (
                         <Button
                           size="sm"
                           onClick={() =>
                             setPendingAction({
                               appointment: apt,
                               nextStatus: 'in_treatment',
-                              label: 'Mulai Tindakan',
+                              label: 'Mulai Treatment',
                             })
                           }
                         >
                           <Stethoscope className="h-3.5 w-3.5" />
-                          <span>Mulai Tindakan</span>
+                          <span>Mulai Treatment</span>
                         </Button>
                       )}
                       {apt.status === 'in_treatment' && (
@@ -180,13 +176,13 @@ export function DoctorDashboard({
                           onClick={() =>
                             setPendingAction({
                               appointment: apt,
-                              nextStatus: 'completed',
-                              label: 'Selesaikan Sesi',
+                              nextStatus: 'awaiting_payment',
+                              label: 'Selesai Treatment',
                             })
                           }
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" />
-                          <span>Selesai</span>
+                          <span>Selesai Treatment</span>
                         </Button>
                       )}
                       <Link href={`/transaction?appointmentId=${apt.id}`}>
@@ -238,7 +234,6 @@ export function DoctorDashboard({
       <ConfirmDialog
         open={Boolean(pendingAction)}
         title={pendingAction ? `${pendingAction.label}?` : 'Konfirmasi'}
-        description="Perubahan status antrean pasien akan langsung tersinkronisasi dan tercatat pada audit log."
         summary={
           pendingAction
             ? [

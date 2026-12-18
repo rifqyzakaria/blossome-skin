@@ -287,7 +287,6 @@ export function DoctorsMaster({
       <ConfirmDialog
         open={confirmSave}
         title={editing ? 'Simpan Perubahan Dokter?' : 'Tambah Dokter Baru?'}
-        description="Pastikan nomor STR, SIP, dan kontak dokter sudah terverifikasi."
         loading={busy}
         onConfirm={handleSave}
         onCancel={() => setConfirmSave(false)}

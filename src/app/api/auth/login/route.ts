@@ -21,8 +21,19 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const body: unknown = await request.json();
-    const parsed = LoginSchema.safeParse(body);
+    const raw: unknown = await request.json();
+    const record =
+      raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+    const normalizedPayload = {
+      identifier:
+        typeof record.identifier === 'string'
+          ? record.identifier
+          : typeof record.email === 'string'
+            ? record.email
+            : '',
+      password: typeof record.password === 'string' ? record.password : '',
+    };
+    const parsed = LoginSchema.safeParse(normalizedPayload);
     if (!parsed.success) {
       return NextResponse.json(
         {

@@ -1,10 +1,15 @@
 import { z } from 'zod';
 import { activeEntityFields, nonNegativeNum, uuidSchema } from './common';
 
-export const STAFF_FEE_ROLES = ['doctor', 'nurse', 'admin'] as const;
+export const STAFF_FEE_ROLES = ['doctor', 'nurse', 'admin', 'marketing'] as const;
 export const StaffFeeRoleSchema = z.enum(STAFF_FEE_ROLES);
 
-export const SALARY_SCHEMES = ['monthly_net', 'commission_only', 'hybrid'] as const;
+export const SALARY_SCHEMES = [
+  'monthly_net',
+  'commission_only',
+  'hybrid',
+  'per_patient_referral',
+] as const;
 export const SalarySchemeSchema = z.enum(SALARY_SCHEMES);
 
 export const COMMISSION_BASES = ['revenue', 'gross_profit'] as const;
@@ -34,6 +39,7 @@ export const StaffFeeRuleSchema = z.object({
     .min(0, 'Persentase produk/obat minimal 0%')
     .max(100, 'Persentase produk/obat maksimal 100%')
     .default(0),
+  patient_referral_fee: nonNegativeNum('Fee per pasien tidak boleh negatif').default(0),
   commission_basis: CommissionBasisSchema.default('revenue'),
   commission_scope: CommissionScopeSchema.default('assigned_only'),
   apply_ppn: z.boolean().default(false),
@@ -75,6 +81,9 @@ export const StaffFeePayoutSchema = z.object({
   product_sales_base: nonNegativeNum('Basis produk tidak boleh negatif').default(0),
   product_commission_pct: z.number().min(0).max(100).default(0),
   product_commission_amount: nonNegativeNum('Komisi produk tidak boleh negatif').default(0),
+  referral_patient_count: z.number().int().nonnegative().default(0),
+  patient_referral_fee: nonNegativeNum('Tarif fee pasien tidak boleh negatif').default(0),
+  referral_fee_amount: nonNegativeNum('Total fee referral tidak boleh negatif').default(0),
   gross_payout: nonNegativeNum('Total bruto tidak boleh negatif').default(0),
   ppn_pct: z.number().min(0).max(100).default(0),
   ppn_amount: nonNegativeNum('PPN tidak boleh negatif').default(0),

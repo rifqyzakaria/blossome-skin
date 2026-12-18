@@ -49,6 +49,7 @@ export const FinalizeTransactionInputSchema = z
     doctor_id: uuidSchema().nullable().default(null),
     nurse_id: uuidSchema().nullable().default(null),
     handled_by_admin_id: uuidSchema().nullable().default(null),
+    marketing_id: uuidSchema().nullable().optional().default(null),
     items: z
       .array(TransactionItemInputSchema)
       .min(1, 'Minimal satu item treatment atau produk wajib ditambahkan'),
@@ -130,6 +131,7 @@ export const TransactionRecordSchema = z.object({
   doctor_id: uuidSchema().nullable(),
   nurse_id: uuidSchema().nullable().default(null),
   handled_by_admin_id: uuidSchema().nullable().default(null),
+  marketing_id: uuidSchema().nullable().optional().default(null),
   transaction_datetime: z.string(),
   subtotal: z.number(),
   discount_amount: z.number(),

@@ -18,7 +18,7 @@ interface RbacMatrixProps {
   onChanged: () => Promise<void>;
 }
 
-const EDITABLE_ROLES: UserRole[] = ['admin', 'doctor', 'patient'];
+const EDITABLE_ROLES: UserRole[] = ['admin', 'doctor', 'nurse', 'marketing', 'patient'];
 
 const MODULE_LABELS: Record<ModuleKey, string> = {
   dashboard: 'Dashboard',
@@ -29,6 +29,7 @@ const MODULE_LABELS: Record<ModuleKey, string> = {
   doctors: 'Master Dokter',
   admins: 'Master Admin',
   nurses: 'Master Perawat',
+  marketers: 'Master Marketing',
   patients: 'Master Pasien',
   treatments: 'Master Treatment',
   products: 'Master Produk',
@@ -94,17 +95,12 @@ export function RbacMatrix({ permissions, onChanged }: RbacMatrixProps) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <ShieldCheck className="h-4 w-4 text-accent" />
-          <div>
-            <h2 className="font-display text-xl font-semibold">
-              Matriks Hak Akses &amp; RBAC (Superuser Only)
-            </h2>
-            <p className="text-xs text-ink-muted">
-              Atur izin Create, Read, Update, Delete per role dan modul secara dinamis
-            </p>
-          </div>
+          <h2 className="font-display text-xl font-semibold">
+            Matriks Hak Akses RBAC
+          </h2>
         </div>
 
-        <div className="inline-flex rounded-xl bg-surface border border-hairline p-1">
+        <div className="inline-flex flex-wrap rounded-xl bg-surface border border-hairline p-1">
           {EDITABLE_ROLES.map((r) => (
             <button
               key={r}
@@ -116,7 +112,15 @@ export function RbacMatrix({ permissions, onChanged }: RbacMatrixProps) {
                   : 'px-3.5 py-1.5 rounded-lg text-xs text-ink-secondary hover:text-ink-primary'
               }
             >
-              {r === 'admin' ? 'Admin' : r === 'doctor' ? 'Dokter' : 'Pasien'}
+              {r === 'admin'
+                ? 'Admin'
+                : r === 'doctor'
+                  ? 'Dokter'
+                  : r === 'nurse'
+                    ? 'Perawat'
+                    : r === 'marketing'
+                      ? 'Marketing'
+                      : 'Pasien'}
             </button>
           ))}
         </div>
@@ -169,7 +173,6 @@ export function RbacMatrix({ permissions, onChanged }: RbacMatrixProps) {
       <ConfirmDialog
         open={Boolean(pendingToggle)}
         title="Ubah Izin RBAC?"
-        description="Perubahan matriks hak akses langsung memengaruhi akses menu dan aksi pengguna."
         summary={
           pendingToggle
             ? [

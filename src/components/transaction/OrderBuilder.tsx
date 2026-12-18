@@ -9,6 +9,7 @@ import {
   type AdminDetail,
   type BhpItem,
   type DoctorDetail,
+  type MarketingDetail,
   type NurseDetail,
   type PatientDetail,
   type PerformerRole,
@@ -46,6 +47,7 @@ interface OrderBuilderProps {
   doctors: DoctorDetail[];
   nurses?: NurseDetail[];
   admins?: AdminDetail[];
+  marketers?: MarketingDetail[];
   treatments: Treatment[];
   products: Product[];
   productCategories: ProductCategory[];
@@ -60,6 +62,7 @@ export function OrderBuilder({
   doctors,
   nurses = [],
   admins = [],
+  marketers = [],
   treatments,
   products,
   productCategories,
@@ -77,9 +80,14 @@ export function OrderBuilder({
   const [doctorId, setDoctorId] = useState<string>(
     prefillAppointment?.doctor_id ?? '',
   );
-  const [nurseId, setNurseId] = useState<string>('');
+  const [nurseId, setNurseId] = useState<string>(
+    prefillAppointment?.nurse_id ?? '',
+  );
   const [handledAdminId, setHandledAdminId] = useState<string>(
     session.adminDetail?.id ?? '',
+  );
+  const [marketingId, setMarketingId] = useState<string>(
+    prefillAppointment?.referred_by_marketing_id ?? '',
   );
   const [appointmentId, setAppointmentId] = useState<string | null>(
     prefillAppointment?.id ?? null,
@@ -95,6 +103,8 @@ export function OrderBuilder({
     if (prefillAppointment) {
       setPatientId(prefillAppointment.patient_id);
       setDoctorId(prefillAppointment.doctor_id);
+      setNurseId(prefillAppointment.nurse_id ?? '');
+      setMarketingId(prefillAppointment.referred_by_marketing_id ?? '');
       setAppointmentId(prefillAppointment.id);
       if (prefillAppointment.treatment_id) {
         const trt = treatments.find((t) => t.id === prefillAppointment.treatment_id);
@@ -388,6 +398,12 @@ export function OrderBuilder({
 
   const selectedPatient = patients.find((p) => p.id === patientId);
 
+  useEffect(() => {
+    if (!prefillAppointment && selectedPatient) {
+      setMarketingId(selectedPatient.referred_by_marketing_id ?? '');
+    }
+  }, [prefillAppointment, selectedPatient]);
+
   const handleFinalize = async (paymentPayload: {
     payment_method: 'cash' | 'transfer' | 'qris';
     cash_received: number;
@@ -400,6 +416,7 @@ export function OrderBuilder({
       doctor_id: doctorId || null,
       nurse_id: nurseId || null,
       handled_by_admin_id: handledAdminId || null,
+      marketing_id: marketingId || null,
       items,
       bhp_usages: bhpUsages,
       additional_fees: selectedFees,
@@ -486,6 +503,24 @@ export function OrderBuilder({
                 </SelectInput>
               </Field>
             )}
+            {marketers.length > 0 && (
+              <Field label="Marketing / Referral" htmlFor="tx-marketing">
+                <SelectInput
+                  id="tx-marketing"
+                  value={marketingId}
+                  onChange={(e) => setMarketingId(e.target.value)}
+                >
+                  <option value="">Tanpa Referral</option>
+                  {marketers
+                    .filter((m) => m.is_active)
+                    .map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.full_name} ({m.referral_code})
+                      </option>
+                    ))}
+                </SelectInput>
+              </Field>
+            )}
           </div>
 
           {prefillAppointment && (
@@ -507,14 +542,9 @@ export function OrderBuilder({
         {/* Multi-Select Treatment & Product Dropdowns */}
         <div className="bg-surface border border-hairline rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="font-display text-lg font-semibold text-ink-primary">
-                Pilih Treatment &amp; Produk
-              </h2>
-              <p className="text-[11px] text-ink-muted">
-                Pilih satu atau lebih layanan dan produk skincare dalam satu order
-              </p>
-            </div>
+            <h2 className="font-display text-lg font-semibold text-ink-primary">
+              Pilih Treatment &amp; Produk
+            </h2>
             {items.length > 0 && (
               <Badge tone="accent">{items.length} item aktif</Badge>
             )}
@@ -761,7 +791,7 @@ export function OrderBuilder({
             onClick={() => setPaymentModalOpen(true)}
           >
             <ReceiptText className="h-4 w-4" />
-            <span>Lanjut ke Pembayaran</span>
+            <span>Closed Bill &amp; Bayar</span>
           </Button>
         </div>
       </div>

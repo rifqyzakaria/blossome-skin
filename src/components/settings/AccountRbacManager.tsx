@@ -31,12 +31,20 @@ interface AccountRbacManagerProps {
 
 const ROLE_LABELS: Record<UserRole, string> = {
   superuser: 'Superuser',
-  admin: 'Admin Management',
+  admin: 'Admin',
   doctor: 'Dokter',
+  nurse: 'Perawat',
+  marketing: 'Marketing',
   patient: 'Pasien',
 };
 
-const EDITABLE_RBAC_ROLES: UserRole[] = ['admin', 'doctor', 'patient'];
+const EDITABLE_RBAC_ROLES: UserRole[] = [
+  'admin',
+  'doctor',
+  'nurse',
+  'marketing',
+  'patient',
+];
 
 const MODULE_LABELS: Record<ModuleKey, string> = {
   dashboard: 'Dashboard',
@@ -47,6 +55,7 @@ const MODULE_LABELS: Record<ModuleKey, string> = {
   doctors: 'Master Dokter',
   admins: 'Master Admin',
   nurses: 'Master Perawat',
+  marketers: 'Master Marketing',
   patients: 'Master Pasien',
   treatments: 'Master Treatment',
   products: 'Master Produk',
@@ -80,7 +89,9 @@ export function AccountRbacManager({
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<UserProfile | null>(null);
   const [fullName, setFullName] = useState('');
+  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
   const [role, setRole] = useState<UserRole>('admin');
   const [password, setPassword] = useState('');
@@ -103,7 +114,13 @@ export function AccountRbacManager({
   const stats = useMemo(() => {
     const total = accounts.length;
     const active = accounts.filter((a) => a.is_active).length;
-    const staff = accounts.filter((a) => a.role === 'admin' || a.role === 'doctor').length;
+    const staff = accounts.filter(
+      (a) =>
+        a.role === 'admin' ||
+        a.role === 'doctor' ||
+        a.role === 'nurse' ||
+        a.role === 'marketing',
+    ).length;
     const patients = accounts.filter((a) => a.role === 'patient').length;
     return { total, active, staff, patients };
   }, [accounts]);
@@ -131,7 +148,9 @@ export function AccountRbacManager({
   const openForm = (acc?: UserProfile) => {
     setEditing(acc ?? null);
     setFullName(acc?.full_name ?? '');
+    setUsername(acc?.username ?? '');
     setEmail(acc?.email ?? '');
+    setPhone(acc?.phone ?? '');
     setAddress(acc?.address ?? '');
     setRole(acc?.role ?? 'admin');
     setPassword('');
@@ -149,7 +168,9 @@ export function AccountRbacManager({
 
     const parsed = AccountInputSchema.safeParse({
       full_name: fullName.trim(),
+      username: username.trim().toLowerCase(),
       email: email.trim(),
+      phone: phone.trim(),
       address: address.trim(),
       role,
       is_active: isActive,
@@ -242,7 +263,10 @@ export function AccountRbacManager({
   const canEditSelectedRbacRole =
     isSuperuser ||
     (requesterRole === 'admin' &&
-      (selectedRbacRole === 'doctor' || selectedRbacRole === 'patient'));
+      (selectedRbacRole === 'doctor' ||
+        selectedRbacRole === 'nurse' ||
+        selectedRbacRole === 'marketing' ||
+        selectedRbacRole === 'patient'));
 
   const confirmRbacUpdate = async () => {
     if (!pendingToggle) return;
@@ -268,12 +292,12 @@ export function AccountRbacManager({
   };
 
   const filterRoles: Array<'ALL' | UserRole> = isSuperuser
-    ? ['ALL', 'admin', 'doctor', 'patient', 'superuser']
-    : ['ALL', 'admin', 'doctor', 'patient'];
+    ? ['ALL', 'admin', 'doctor', 'nurse', 'marketing', 'patient', 'superuser']
+    : ['ALL', 'admin', 'doctor', 'nurse', 'marketing', 'patient'];
 
   const assignableRoles: UserRole[] = isSuperuser
-    ? ['admin', 'doctor', 'patient', 'superuser']
-    : ['admin', 'doctor', 'patient'];
+    ? ['admin', 'doctor', 'nurse', 'marketing', 'patient', 'superuser']
+    : ['admin', 'doctor', 'nurse', 'marketing', 'patient'];
 
   const showAccounts = activeSection === 'all' || activeSection === 'accounts';
   const showRbac = activeSection === 'all' || activeSection === 'rbac';
@@ -323,14 +347,9 @@ export function AccountRbacManager({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <Users className="h-4 w-4 text-accent" strokeWidth={1.75} />
-                <div>
-                  <h2 className="font-display text-xl font-semibold text-ink-primary">
-                    Daftar Akun User
-                  </h2>
-                  <p className="text-xs text-ink-muted">
-                    Kelola akun, nama lengkap, alamat, peran, dan status aktif pengguna klinik
-                  </p>
-                </div>
+                <h2 className="font-display text-xl font-semibold text-ink-primary">
+                  Daftar Akun User
+                </h2>
               </div>
 
               <div className="inline-flex flex-wrap rounded-xl bg-surface border border-hairline p-1 gap-0.5">
@@ -346,7 +365,7 @@ export function AccountRbacManager({
                         : 'text-ink-secondary hover:text-ink-primary',
                     )}
                   >
-                    {r === 'ALL' ? 'Semua' : r === 'admin' ? 'Admin' : ROLE_LABELS[r]}
+                    {r === 'ALL' ? 'Semua' : ROLE_LABELS[r]}
                   </button>
                 ))}
               </div>
@@ -355,10 +374,12 @@ export function AccountRbacManager({
             <DataTable
               data={filteredAccounts}
               keyExtractor={(u) => u.id}
-              searchPlaceholder="Cari nama, email, alamat, atau role..."
+              searchPlaceholder="Cari nama, username, email, no. HP, atau role..."
               searchMatcher={(u, q) =>
                 u.full_name.toLowerCase().includes(q) ||
+                (u.username ?? '').toLowerCase().includes(q) ||
                 u.email.toLowerCase().includes(q) ||
+                (u.phone ?? '').toLowerCase().includes(q) ||
                 (u.address ?? '').toLowerCase().includes(q) ||
                 ROLE_LABELS[u.role].toLowerCase().includes(q)
               }
@@ -373,7 +394,7 @@ export function AccountRbacManager({
               columns={[
                 {
                   key: 'user',
-                  header: 'Nama & Email',
+                  header: 'Nama, Username & Kontak',
                   render: (u) => (
                     <div>
                       <p className="font-semibold text-ink-primary">
@@ -384,7 +405,11 @@ export function AccountRbacManager({
                           </span>
                         )}
                       </p>
-                      <p className="text-[11px] text-ink-muted">{u.email}</p>
+                      <p className="text-[11px] text-ink-muted">
+                        {u.username ? `@${u.username} • ` : ''}
+                        {u.email}
+                        {u.phone ? ` • ${u.phone}` : ''}
+                      </p>
                     </div>
                   ),
                 },
@@ -470,9 +495,8 @@ export function AccountRbacManager({
       {showRbac && (
         <div ref={rbacSectionRef} className="space-y-4 scroll-mt-24">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <ShieldCheck className="h-4 w-4 text-accent" strokeWidth={1.75} />
-              <div>
+              <div className="flex items-center gap-2.5">
+                <ShieldCheck className="h-4 w-4 text-accent" strokeWidth={1.75} />
                 <div className="flex items-center gap-2">
                   <h2 className="font-display text-xl font-semibold text-ink-primary">
                     Matriks Hak Akses RBAC
@@ -484,13 +508,9 @@ export function AccountRbacManager({
                     </Badge>
                   )}
                 </div>
-                <p className="text-xs text-ink-muted">
-                  Atur izin Create, Read, Update, Delete per role dan modul secara dinamis
-                </p>
               </div>
-            </div>
 
-            <div className="inline-flex rounded-xl bg-surface border border-hairline p-1">
+            <div className="inline-flex flex-wrap rounded-xl bg-surface border border-hairline p-1">
               {EDITABLE_RBAC_ROLES.map((r) => (
                 <button
                   key={r}
@@ -503,7 +523,7 @@ export function AccountRbacManager({
                       : 'text-ink-secondary hover:text-ink-primary',
                   )}
                 >
-                  {r === 'admin' ? 'Admin' : r === 'doctor' ? 'Dokter' : 'Pasien'}
+                  {ROLE_LABELS[r]}
                 </button>
               ))}
             </div>
@@ -556,16 +576,10 @@ export function AccountRbacManager({
         </div>
       )}
 
-      {/* Create / Edit Account Modal with Mandatory Name & Address */}
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         title={editing ? 'Edit Akun User' : 'Tambah Akun User'}
-        subtitle={
-          editing
-            ? `Mengubah biodata, alamat, peran, atau kredensial untuk ${editing.email}`
-            : 'Nama lengkap, alamat lengkap, email, dan peran wajib diisi'
-        }
         footer={
           <>
             <Button variant="secondary" onClick={() => setModalOpen(false)}>
@@ -576,14 +590,44 @@ export function AccountRbacManager({
         }
       >
         <div className="space-y-4">
-          <Field label="Nama Lengkap" htmlFor="acc-name" required>
-            <TextInput
-              id="acc-name"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              placeholder="Contoh: dr. Aurelia Putri"
-            />
-          </Field>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <Field label="Nama Lengkap" htmlFor="acc-name" required>
+              <TextInput
+                id="acc-name"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="dr. Aurelia Putri"
+              />
+            </Field>
+            <Field label="Username" htmlFor="acc-username" required>
+              <TextInput
+                id="acc-username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value.toLowerCase())}
+                placeholder="aurelia.putri"
+              />
+            </Field>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <Field label="Alamat Email" htmlFor="acc-email" required>
+              <TextInput
+                id="acc-email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="nama@blossome.clinic"
+              />
+            </Field>
+            <Field label="No. HP / WhatsApp" htmlFor="acc-phone">
+              <TextInput
+                id="acc-phone"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="0812xxxxxxxx"
+              />
+            </Field>
+          </div>
 
           <Field label="Alamat Lengkap" htmlFor="acc-address" required>
             <TextareaInput
@@ -591,16 +635,6 @@ export function AccountRbacManager({
               value={address}
               onChange={(e) => setAddress(e.target.value)}
               placeholder="Jl. Dharmawangsa Raya No. 18, Jakarta Selatan"
-            />
-          </Field>
-
-          <Field label="Alamat Email" htmlFor="acc-email" required>
-            <TextInput
-              id="acc-email"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="nama@blossome.clinic"
             />
           </Field>
 
@@ -660,11 +694,11 @@ export function AccountRbacManager({
       <ConfirmDialog
         open={confirmSave}
         title={editing ? 'Simpan Perubahan Akun?' : 'Buat Akun User Baru?'}
-        description="Perubahan biodata, alamat, peran, dan status aktif langsung tersinkronisasi."
         summary={[
           { label: 'Nama', value: fullName || '-' },
+          { label: 'Username', value: username || '-' },
           { label: 'Email', value: email || '-' },
-          { label: 'Alamat', value: address || '-' },
+          { label: 'No. HP', value: phone || '-' },
           { label: 'Peran', value: ROLE_LABELS[role] },
           { label: 'Status', value: isActive ? 'Aktif' : 'Nonaktif' },
         ]}
@@ -676,7 +710,7 @@ export function AccountRbacManager({
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         title="Hapus Akun User?"
-        description={`Akun ${deleteTarget?.full_name ?? ''} (${deleteTarget?.email ?? ''}) dan profil terkait akan dihapus permanen.`}
+        description={`Akun ${deleteTarget?.full_name ?? ''} (${deleteTarget?.email ?? ''}) akan dihapus permanen.`}
         variant="danger"
         loading={busy}
         onConfirm={handleDeleteAccount}
@@ -686,7 +720,6 @@ export function AccountRbacManager({
       <ConfirmDialog
         open={Boolean(pendingToggle)}
         title="Ubah Izin RBAC?"
-        description="Perubahan matriks hak akses langsung memengaruhi akses menu dan aksi pengguna."
         summary={
           pendingToggle
             ? [

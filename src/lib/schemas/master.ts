@@ -85,6 +85,23 @@ export const NurseInputSchema = NurseDetailSchema.omit({
   user_id: uuidSchema().nullable().optional(),
 });
 
+export const MarketingDetailSchema = z.object({
+  ...activeEntityFields,
+  user_id: uuidSchema().nullable().default(null),
+  full_name: z.string().min(2, 'Nama marketing wajib diisi'),
+  referral_code: z.string().trim().min(2, 'Kode referral wajib diisi'),
+  phone: z.string().min(8, 'No. telepon tidak valid'),
+  email: z.string().email('Email tidak valid').optional().or(z.literal('')),
+  address: z.string().default(''),
+  default_patient_fee: nonNegativeNum('Fee per pasien tidak boleh negatif').default(0),
+});
+export const MarketingInputSchema = MarketingDetailSchema.omit({
+  ...omitAuto,
+  user_id: true,
+}).extend({
+  user_id: uuidSchema().nullable().optional(),
+});
+
 export const PatientDetailSchema = z.object({
   ...userEntityFields,
   mr_number: z.string().regex(/^RM-\d{4}-\d{4,}$/, 'Format No. RM harus RM-YYYY-XXXX'),
@@ -97,6 +114,7 @@ export const PatientDetailSchema = z.object({
   allergies: z.string().default('Tidak ada'),
   skin_type: z.string().default('Normal'),
   clinical_notes: z.string().default(''),
+  referred_by_marketing_id: uuidSchema().nullable().optional().default(null),
 });
 export const PatientInputSchema = PatientDetailSchema.omit({
   ...omitAutoUser,
@@ -186,8 +204,10 @@ export type AdminDetail = z.infer<typeof AdminDetailSchema>;
 export type AdminInput = z.infer<typeof AdminInputSchema>;
 export type NurseDetail = z.infer<typeof NurseDetailSchema>;
 export type NurseInput = z.infer<typeof NurseInputSchema>;
+export type MarketingDetail = z.infer<typeof MarketingDetailSchema>;
+export type MarketingInput = z.infer<typeof MarketingInputSchema>;
 export type PatientDetail = z.infer<typeof PatientDetailSchema>;
-export type PatientInput = z.infer<typeof PatientInputSchema>;
+export type PatientInput = z.input<typeof PatientInputSchema>;
 export type Treatment = z.infer<typeof TreatmentSchema>;
 export type TreatmentInput = z.input<typeof TreatmentInputSchema>;
 export type TreatmentCategoryItem = z.infer<typeof TreatmentCategoryItemSchema>;

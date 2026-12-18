@@ -13,6 +13,7 @@ import type {
   CashflowLedgerEntry,
   DoctorSchedule,
   PatientDetail,
+  StaffFeeRule,
   TransactionRecord,
 } from '@/lib/schemas';
 import type { AppointmentEnriched } from '@/types/database';
@@ -53,6 +54,16 @@ const PatientDashboard = dynamic(
   { ssr: false, loading: () => <DashboardSkeleton /> },
 );
 
+const NurseDashboard = dynamic(
+  () => import('@/components/dashboard/NurseDashboard').then((m) => m.NurseDashboard),
+  { ssr: false, loading: () => <DashboardSkeleton /> },
+);
+
+const MarketingDashboard = dynamic(
+  () => import('@/components/dashboard/MarketingDashboard').then((m) => m.MarketingDashboard),
+  { ssr: false, loading: () => <DashboardSkeleton /> },
+);
+
 export default function DashboardPage() {
   const { session, can } = useClinicSession();
   const { pushToast } = useToast();
@@ -62,6 +73,7 @@ export default function DashboardPage() {
   const [appointments, setAppointments] = useState<AppointmentEnriched[]>([]);
   const [patients, setPatients] = useState<PatientDetail[]>([]);
   const [schedules, setSchedules] = useState<DoctorSchedule[]>([]);
+  const [feeRules, setFeeRules] = useState<StaffFeeRule[]>([]);
 
   const loadData = useCallback(async () => {
     if (!session.profile) return;
@@ -87,6 +99,13 @@ export default function DashboardPage() {
         const schedList = await repo.listDoctorSchedules();
         const myDocId = session.doctorDetail?.id;
         setSchedules(myDocId ? schedList.filter((s) => s.doctor_id === myDocId) : []);
+      } else if (role === 'marketing') {
+        const [patList, rulesList] = await Promise.all([
+          repo.listPatients(),
+          repo.listStaffFeeRules(),
+        ]);
+        setPatients(patList);
+        setFeeRules(rulesList);
       }
     } catch (err) {
       pushToast(
@@ -121,7 +140,7 @@ export default function DashboardPage() {
 
   const quickActions = (
     <div className="hidden sm:flex items-center gap-1.5">
-      {can('appointment', 'create') && role !== 'doctor' && (
+      {can('appointment', 'create') && role !== 'doctor' && role !== 'nurse' && (
         <Link href="/appointment">
           <Button size="sm" variant="secondary">
             <CalendarPlus className="h-3.5 w-3.5" />
@@ -129,7 +148,7 @@ export default function DashboardPage() {
           </Button>
         </Link>
       )}
-      {can('transaction', 'create') && role !== 'patient' && (
+      {can('transaction', 'create') && role !== 'patient' && role !== 'marketing' && role !== 'nurse' && (
         <Link href="/transaction">
           <Button size="sm">
             <Plus className="h-3.5 w-3.5" />
@@ -142,8 +161,7 @@ export default function DashboardPage() {
 
   return (
     <AppShell
-      title="Dashboard Klinik"
-      subtitle="Ringkasan operasional, antrean tindakan & arus kas"
+      title="Dashboard"
       actions={quickActions}
     >
       {(role === 'superuser' || role === 'admin') && (
@@ -160,6 +178,22 @@ export default function DashboardPage() {
           appointments={appointments}
           schedules={schedules}
           onUpdateStatus={handleDoctorStatus}
+        />
+      )}
+      {role === 'nurse' && (
+        <NurseDashboard
+          nurseName={session.profile?.full_name ?? 'Perawat'}
+          appointments={appointments}
+          onUpdateStatus={handleDoctorStatus}
+        />
+      )}
+      {role === 'marketing' && (
+        <MarketingDashboard
+          marketing={session.marketingDetail}
+          patients={patients}
+          appointments={appointments}
+          transactions={transactions}
+          rules={feeRules}
         />
       )}
       {role === 'patient' && (

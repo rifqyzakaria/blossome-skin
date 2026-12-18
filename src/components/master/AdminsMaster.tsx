@@ -222,7 +222,6 @@ export function AdminsMaster({
       <ConfirmDialog
         open={confirmSave}
         title={editing ? 'Simpan Perubahan Admin?' : 'Tambah Admin Baru?'}
-        description="Perubahan profil staf manajemen klinik akan disimpan."
         loading={busy}
         onConfirm={handleSave}
         onCancel={() => setConfirmSave(false)}

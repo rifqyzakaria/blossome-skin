@@ -13,7 +13,6 @@ import { getClinicRepository } from '@/lib/services/clinic-repository';
 import { formatIDR } from '@/lib/utils/currency';
 import { getTodayWIB } from '@/lib/utils/date';
 import { cn } from '@/lib/utils/cn';
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Field, SelectInput, TextareaInput, TextInput } from '@/components/ui/Field';
@@ -136,15 +135,9 @@ export function SlotPicker({
       {/* Left: Doctor, Date & Empty Slots Only */}
       <div className="lg:col-span-7 bg-surface border border-hairline rounded-2xl p-6 space-y-5">
         <div className="flex items-start justify-between gap-4">
-          <div>
-            <h2 className="font-display text-2xl font-semibold text-ink-primary">
-              Pilih Slot Kosong Dokter
-            </h2>
-            <p className="text-xs text-ink-secondary mt-0.5">
-              Hanya menampilkan slot praktik yang masih tersedia (privasi pasien lain terjaga).
-            </p>
-          </div>
-          <Badge tone="accent">Atomic Slot Lock</Badge>
+          <h2 className="font-display text-2xl font-semibold text-ink-primary">
+            Pilih Jadwal Dokter
+          </h2>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -311,8 +304,7 @@ export function SlotPicker({
 
       <ConfirmDialog
         open={confirmOpen}
-        title="Konfirmasi Booking Appointment"
-        description="Slot jadwal akan dikunci secara atomik untuk menghindari bentrok dengan pasien lain."
+        title="Konfirmasi Booking"
         summary={[
           { label: 'Dokter', value: selectedDoctor?.full_name ?? '-' },
           {
@@ -332,7 +324,7 @@ export function SlotPicker({
             value: selectedTreatment?.name ?? 'Konsultasi Dokter',
           },
         ]}
-        confirmLabel="Kunci & Simpan Booking"
+        confirmLabel="Simpan Booking"
         loading={submitting}
         onConfirm={handleConfirmBooking}
         onCancel={() => setConfirmOpen(false)}

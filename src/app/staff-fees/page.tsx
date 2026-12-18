@@ -11,7 +11,9 @@ import { getClinicRepository } from '@/lib/services/clinic-repository';
 import type {
   AdminDetail,
   DoctorDetail,
+  MarketingDetail,
   NurseDetail,
+  PatientDetail,
   Product,
   StaffFeePayout,
   StaffFeeRule,
@@ -53,10 +55,13 @@ function StaffFeesPageContent() {
   const canAccess =
     role === 'superuser' ||
     role === 'admin' ||
+    role === 'doctor' ||
+    role === 'nurse' ||
+    role === 'marketing' ||
     can('staff_fees', 'read');
-  const canCreate = role === 'superuser' || can('staff_fees', 'create');
-  const canUpdate = role === 'superuser' || can('staff_fees', 'update');
-  const canDelete = role === 'superuser' || can('staff_fees', 'delete');
+  const canCreate = role === 'superuser' || (role === 'admin' && can('staff_fees', 'create'));
+  const canUpdate = role === 'superuser' || (role === 'admin' && can('staff_fees', 'update'));
+  const canDelete = role === 'superuser' || (role === 'admin' && can('staff_fees', 'delete'));
 
   const paramTab = searchParams.get('tab');
   const [tab, setTab] = useState<StaffFeeTab>('summary');
@@ -64,6 +69,8 @@ function StaffFeesPageContent() {
   const [doctors, setDoctors] = useState<DoctorDetail[]>([]);
   const [nurses, setNurses] = useState<NurseDetail[]>([]);
   const [admins, setAdmins] = useState<AdminDetail[]>([]);
+  const [marketers, setMarketers] = useState<MarketingDetail[]>([]);
+  const [patients, setPatients] = useState<PatientDetail[]>([]);
   const [transactions, setTransactions] = useState<TransactionRecord[]>([]);
   const [treatments, setTreatments] = useState<Treatment[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -90,10 +97,12 @@ function StaffFeesPageContent() {
     const userRole = session.profile.role;
     const isAdminOrSu = userRole === 'superuser' || userRole === 'admin';
     try {
-      const [docs, nrs, adms, txs, trts, prods, feeRules, feePayouts] = await Promise.all([
+      const [docs, nrs, adms, mkts, pats, txs, trts, prods, feeRules, feePayouts] = await Promise.all([
         repo.listDoctors(),
-        isAdminOrSu ? repo.listNurses() : Promise.resolve([]),
+        isAdminOrSu || userRole === 'nurse' ? repo.listNurses() : Promise.resolve([]),
         isAdminOrSu ? repo.listAdmins(userRole) : Promise.resolve([]),
+        isAdminOrSu || userRole === 'marketing' ? repo.listMarketers() : Promise.resolve([]),
+        isAdminOrSu || userRole === 'marketing' ? repo.listPatients() : Promise.resolve([]),
         repo.listTransactionsForRole(session),
         repo.listTreatments(),
         repo.listProducts(),
@@ -103,6 +112,8 @@ function StaffFeesPageContent() {
       setDoctors(docs);
       setNurses(nrs);
       setAdmins(adms);
+      setMarketers(mkts);
+      setPatients(pats);
       setTransactions(txs);
       setTreatments(trts);
       setProducts(prods);
@@ -127,36 +138,39 @@ function StaffFeesPageContent() {
     },
   );
 
-  const subNav = useMemo<AppShellSubNavItem[]>(
-    () => [
+  const isAdminOrSu = role === 'superuser' || role === 'admin';
+
+  const subNav = useMemo<AppShellSubNavItem[]>(() => {
+    const items: AppShellSubNavItem[] = [
       {
         key: 'summary',
-        label: 'Hitung & Slip Fee',
+        label: isAdminOrSu ? 'Hitung & Slip Fee' : 'Ringkasan Fee',
         active: tab === 'summary',
         onClick: () => selectTab('summary'),
       },
-      {
+    ];
+    if (isAdminOrSu) {
+      items.push({
         key: 'rules',
-        label: 'Aturan Gaji & %',
+        label: 'Aturan Fee & Gaji',
         count: rules.length > 0 ? rules.length : undefined,
         active: tab === 'rules',
         onClick: () => selectTab('rules'),
-      },
-      {
-        key: 'payouts',
-        label: 'Riwayat Pembayaran',
-        count: payouts.length > 0 ? payouts.length : undefined,
-        active: tab === 'payouts',
-        onClick: () => selectTab('payouts'),
-      },
-    ],
-    [tab, rules.length, payouts.length, selectTab],
-  );
+      });
+    }
+    items.push({
+      key: 'payouts',
+      label: 'Riwayat Pembayaran',
+      count: payouts.length > 0 ? payouts.length : undefined,
+      active: tab === 'payouts',
+      onClick: () => selectTab('payouts'),
+    });
+    return items;
+  }, [isAdminOrSu, tab, rules.length, payouts.length, selectTab]);
 
   return (
     <AppShell
       title="Fee Karyawan"
-      subtitle="Penggajian net bulanan, persentase komisi dokter/perawat/admin & slip resmi"
       subNav={subNav}
       activeSubKey={tab}
     >
@@ -167,9 +181,13 @@ function StaffFeesPageContent() {
           currentUserId={session.profile?.id ?? null}
           preparedByName={session.profile?.full_name}
           currentDoctorId={session.doctorDetail?.id ?? null}
+          currentNurseId={session.nurseDetail?.id ?? null}
+          currentMarketingId={session.marketingDetail?.id ?? null}
           doctors={doctors}
           nurses={nurses}
           admins={admins}
+          marketers={marketers}
+          patients={patients}
           transactions={transactions}
           treatments={treatments}
           products={products}

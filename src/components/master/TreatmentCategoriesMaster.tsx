@@ -279,7 +279,6 @@ export function TreatmentCategoriesMaster({
       <ConfirmDialog
         open={confirmSave}
         title={editing ? 'Simpan Perubahan Kategori?' : 'Tambah Kategori Treatment?'}
-        description="Kategori yang aktif langsung tersedia di form Master Treatment."
         loading={busy}
         onConfirm={handleSave}
         onCancel={() => setConfirmSave(false)}

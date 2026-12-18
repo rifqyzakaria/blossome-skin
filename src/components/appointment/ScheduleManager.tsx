@@ -292,7 +292,6 @@ export function ScheduleManager({
       <ConfirmDialog
         open={confirmSave}
         title={editing ? 'Perbarui Jadwal Praktik?' : 'Simpan Jadwal Praktik Dokter'}
-        description="Slot kosong dari jadwal ini akan langsung tersinkronisasi bagi Admin dan Pasien."
         summary={[
           { label: 'Dokter', value: docMap.get(doctorId) ?? '-' },
           { label: 'Tanggal', value: practiceDate },
@@ -311,7 +310,6 @@ export function ScheduleManager({
             ? 'Tutup Jadwal Praktik?'
             : 'Buka Kembali Jadwal Praktik?'
         }
-        description="Perubahan status jadwal langsung memengaruhi ketersediaan slot booking baru."
         variant={confirmToggle?.status === 'available' ? 'danger' : 'default'}
         loading={busy}
         onConfirm={handleToggle}
@@ -321,7 +319,6 @@ export function ScheduleManager({
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         title="Hapus Jadwal Praktik?"
-        description="Jadwal praktik akan dihapus permanen jika belum memiliki appointment aktif."
         variant="danger"
         loading={busy}
         onConfirm={handleDelete}
