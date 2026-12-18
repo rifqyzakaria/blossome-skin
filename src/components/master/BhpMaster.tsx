@@ -47,6 +47,7 @@ export function BhpMaster({
   const [unitCost, setUnitCost] = useState(0);
   const [sellPrice, setSellPrice] = useState(0);
   const [stockQty, setStockQty] = useState(0);
+  const [minStock, setMinStock] = useState(10);
   const [isActive, setIsActive] = useState(true);
 
   const [confirmSave, setConfirmSave] = useState(false);
@@ -61,6 +62,7 @@ export function BhpMaster({
     setUnitCost(bhp?.unit_cost ?? 0);
     setSellPrice(bhp?.sell_price ?? 0);
     setStockQty(bhp?.stock_qty ?? 0);
+    setMinStock(bhp?.min_stock ?? 10);
     setIsActive(bhp?.is_active ?? true);
     setModalOpen(true);
   };
@@ -73,6 +75,7 @@ export function BhpMaster({
       unit_cost: canEditCost ? unitCost : (editing?.unit_cost ?? 0),
       sell_price: sellPrice,
       stock_qty: stockQty,
+      min_stock: minStock,
       is_active: isActive,
     });
     if (!parsed.success) {
@@ -181,11 +184,20 @@ export function BhpMaster({
             key: 'stock',
             header: 'Stok Gudang',
             align: 'right',
-            render: (b) => (
-              <span className="font-semibold tabular-nums">
-                {b.stock_qty} {b.unit}
-              </span>
-            ),
+            render: (b) => {
+              const min = b.min_stock ?? 10;
+              const tone = b.stock_qty <= 0 ? 'danger' : b.stock_qty <= min ? 'warning' : 'success';
+              return (
+                <div className="inline-flex flex-col items-end gap-0.5">
+                  <Badge tone={tone}>
+                    {b.stock_qty} {b.unit}
+                  </Badge>
+                  <span className="text-[10px] text-ink-muted tabular-nums">
+                    min: {min}
+                  </span>
+                </div>
+              );
+            },
           },
           {
             key: 'actions',
@@ -243,7 +255,7 @@ export function BhpMaster({
           <Field label="Nama Bahan Habis Pakai" required>
             <TextInput value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {canEditCost && (
               <Field label="Harga Modal / Satuan (IDR)" required>
                 <CurrencyInput value={unitCost} onChange={setUnitCost} />
@@ -252,12 +264,22 @@ export function BhpMaster({
             <Field label="Harga Jual / Satuan (IDR)">
               <CurrencyInput value={sellPrice} onChange={setSellPrice} />
             </Field>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
             <Field label="Stok Gudang" required>
               <TextInput
                 type="number"
                 min={0}
                 value={stockQty}
                 onChange={(e) => setStockQty(Number(e.target.value))}
+              />
+            </Field>
+            <Field label="Stok Minimum" required>
+              <TextInput
+                type="number"
+                min={0}
+                value={minStock}
+                onChange={(e) => setMinStock(Number(e.target.value))}
               />
             </Field>
           </div>

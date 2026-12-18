@@ -16,6 +16,7 @@ import type {
   RbacPermission,
   StaffFeePayout,
   StaffFeeRule,
+  StockMovement,
   TransactionRecord,
   Treatment,
   TreatmentCategoryItem,
@@ -44,6 +45,7 @@ export interface ClinicDatabaseState {
   product_categories: ProductCategory[];
   products: Product[];
   bhp_items: BhpItem[];
+  stock_movements: StockMovement[];
   additional_fee_types: AdditionalFeeType[];
   doctor_schedules: DoctorSchedule[];
   appointments: Appointment[];

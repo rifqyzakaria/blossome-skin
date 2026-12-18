@@ -48,6 +48,7 @@ import { cn } from '@/lib/utils/cn';
 import { Badge } from '@/components/ui/Badge';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { Button } from '@/components/ui/Button';
+import { CollapsibleFilterBar } from '@/components/ui/CollapsibleFilterBar';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { CurrencyInput } from '@/components/ui/CurrencyInput';
 import { DataTable } from '@/components/ui/DataTable';
@@ -757,10 +758,63 @@ export function StaffFeesWorkspace({
 
   return (
     <div className="space-y-5">
-      {/* Sticky Filter Bar */}
-      <div className="sticky top-[116px] md:top-[76px] z-20 bg-surface/95 backdrop-blur-sm border border-hairline rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      {/* Collapsible Filter Bar (Non-sticky in PWA/Mobile) */}
+      <CollapsibleFilterBar
+        label="Filter Periode & Staf"
+        activeCount={(roleFilter !== 'ALL' ? 1 : 0) + (preset !== 'this_month' ? 1 : 0)}
+        summaryText={`${dateFrom || 'Awal'} – ${dateTo || 'Kini'}`}
+        actions={
+          activeTab === 'summary' ? (
+            <div className="flex items-center gap-1.5">
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() =>
+                  void handleExport(
+                    'csv',
+                    buildSummaryExportPayload(),
+                    `blossome-fee-karyawan-${todayWib}`,
+                  )
+                }
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5 text-accent" />
+                <span className="hidden sm:inline">CSV</span>
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={exporting === 'jpg'}
+                onClick={() =>
+                  void handleExport(
+                    'jpg',
+                    buildSummaryExportPayload(),
+                    `blossome-fee-karyawan-${todayWib}`,
+                  )
+                }
+              >
+                <ImageIcon className="h-3.5 w-3.5 text-accent" />
+                <span className="hidden sm:inline">JPG</span>
+              </Button>
+              <Button
+                size="sm"
+                loading={exporting === 'pdf'}
+                onClick={() =>
+                  void handleExport(
+                    'pdf',
+                    buildSummaryExportPayload(),
+                    `blossome-fee-karyawan-${todayWib}`,
+                  )
+                }
+              >
+                <FileDown className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">PDF Rekap</span>
+              </Button>
+            </div>
+          ) : undefined
+        }
+      >
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl bg-subtle/80 border border-hairline p-1 gap-0.5">
+          <div className="inline-flex rounded-xl bg-subtle/80 border border-hairline p-1 gap-0.5 flex-wrap">
             {(
               [
                 ['this_month', 'Bulan Ini'],
@@ -785,7 +839,7 @@ export function StaffFeesWorkspace({
             ))}
           </div>
 
-          <div className="flex items-center gap-1.5 text-xs">
+          <div className="flex items-center gap-1.5 text-xs flex-wrap">
             <input
               type="date"
               aria-label="Dari tanggal"
@@ -834,55 +888,7 @@ export function StaffFeesWorkspace({
             </select>
           )}
         </div>
-
-        {activeTab === 'summary' && (
-          <div className="flex items-center gap-1.5">
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() =>
-                void handleExport(
-                  'csv',
-                  buildSummaryExportPayload(),
-                  `blossome-fee-karyawan-${todayWib}`,
-                )
-              }
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-accent" />
-              <span>CSV</span>
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              loading={exporting === 'jpg'}
-              onClick={() =>
-                void handleExport(
-                  'jpg',
-                  buildSummaryExportPayload(),
-                  `blossome-fee-karyawan-${todayWib}`,
-                )
-              }
-            >
-              <ImageIcon className="h-3.5 w-3.5 text-accent" />
-              <span>JPG</span>
-            </Button>
-            <Button
-              size="sm"
-              loading={exporting === 'pdf'}
-              onClick={() =>
-                void handleExport(
-                  'pdf',
-                  buildSummaryExportPayload(),
-                  `blossome-fee-karyawan-${todayWib}`,
-                )
-              }
-            >
-              <FileDown className="h-3.5 w-3.5" />
-              <span>PDF Rekap</span>
-            </Button>
-          </div>
-        )}
-      </div>
+      </CollapsibleFilterBar>
 
       {/* TAB 1: SUMMARY & INDIVIDUAL SLIPS */}
       {activeTab === 'summary' && (

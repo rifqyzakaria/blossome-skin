@@ -28,6 +28,7 @@ import { Badge } from '@/components/ui/Badge';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { useToast } from '@/components/ui/ToastProvider';
 import { NotificationBell } from './NotificationBell';
+import { PwaBottomDock } from './PwaBottomDock';
 
 const ROLE_LABELS: Record<UserRole, string> = {
   superuser: 'Superuser',
@@ -117,7 +118,15 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { session, loading, can, logout, refreshSession } = useClinicSession();
+  const {
+    session,
+    loading,
+    connectionError,
+    reconnecting,
+    can,
+    logout,
+    refreshSession,
+  } = useClinicSession();
   const { pushToast } = useToast();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -200,10 +209,10 @@ export function AppShell({
   }, [pathname]);
 
   useEffect(() => {
-    if (!loading && !session.profile) {
+    if (!loading && !session.profile && !connectionError) {
       router.replace('/login');
     }
-  }, [loading, session.profile, router]);
+  }, [loading, session.profile, connectionError, router]);
 
   const role = session.profile?.role;
 
@@ -253,6 +262,13 @@ export function AppShell({
     }
     if (can('bhp', 'read')) {
       masterSubItems.push({ key: 'bhp', label: 'Master BHP', href: '/master?tab=bhp' });
+    }
+    if (can('products', 'read') || can('bhp', 'read')) {
+      masterSubItems.push({
+        key: 'stock',
+        label: 'Monitoring Stok',
+        href: '/master?tab=stock',
+      });
     }
     if (can('additional_fees', 'read') || role === 'superuser') {
       masterSubItems.push({
@@ -429,7 +445,7 @@ export function AppShell({
     };
   }, [role, can]);
 
-  const groupedNav = useMemo(() => {
+  const orderedNavItems = useMemo(() => {
     const profile = session.profile;
     if (!profile) return [];
 
@@ -465,7 +481,7 @@ export function AppShell({
         case 'reports':
           return canViewReports;
         case 'master':
-          return profile.role !== 'nurse' && hasAnyMasterRead;
+          return hasAnyMasterRead;
         case 'users':
           return canViewUsers;
         case 'settings':
@@ -488,14 +504,45 @@ export function AppShell({
       }
     });
 
+    return orderedKeys.map((k) => navCatalog[k]);
+  }, [session.profile, navCatalog, can]);
+
+  const groupedNav = useMemo(() => {
+    if (orderedNavItems.length === 0) return [];
     return CATEGORY_LABELS.map((cat) => ({
       category: cat.key,
       label: cat.label,
-      items: orderedKeys
-        .filter((k) => MENU_CATEGORY_MAP[k] === cat.key)
-        .map((k) => navCatalog[k]),
+      items: orderedNavItems.filter((item) => MENU_CATEGORY_MAP[item.key] === cat.key),
     })).filter((group) => group.items.length > 0);
-  }, [session.profile, navCatalog, can]);
+  }, [orderedNavItems]);
+
+  if (connectionError && !session.profile) {
+    return (
+      <div className="min-h-screen bg-canvas flex items-center justify-center p-6">
+        <div className="w-full max-w-sm bg-surface border border-hairline rounded-2xl p-6 text-center space-y-4">
+          <BrandLogo variant="full" size="md" className="mx-auto" />
+          <div className="space-y-1.5">
+            <p className="text-sm font-semibold text-ink-primary">
+              Koneksi Server Terputus
+            </p>
+            <p className="text-xs text-ink-secondary leading-relaxed">
+              {reconnecting
+                ? 'Menghubungkan ulang ke server...'
+                : 'Server belum merespons. Periksa jaringan lalu coba lagi.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={reconnecting}
+            onClick={() => void refreshSession()}
+            className="w-full py-2.5 px-4 rounded-xl bg-accent text-accent-ink text-xs font-semibold hover:opacity-92 luxury-transition disabled:opacity-60"
+          >
+            {reconnecting ? 'Menghubungkan...' : 'Coba Lagi'}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (loading || !session.profile) {
     return (
@@ -817,7 +864,7 @@ export function AppShell({
 
         <main
           className={cn(
-            'flex-1 pb-8 px-4 sm:px-6 lg:px-8 max-w-[1440px] w-full mx-auto',
+            'flex-1 pb-[calc(6.75rem+env(safe-area-inset-bottom))] lg:pb-8 px-4 sm:px-6 lg:px-8 max-w-[1440px] w-full mx-auto',
             hasSubNav ? 'pt-[116px] md:pt-[76px]' : 'pt-[74px]',
           )}
         >
@@ -826,6 +873,16 @@ export function AppShell({
           </div>
         </main>
       </div>
+
+      <PwaBottomDock
+        items={orderedNavItems}
+        pathname={pathname}
+        isDark={isDark}
+        profileName={profile.full_name}
+        roleLabel={ROLE_LABELS[profile.role]}
+        onToggleMode={() => void handleToggleMode()}
+        onLogout={() => void handleLogout()}
+      />
     </div>
   );
 }

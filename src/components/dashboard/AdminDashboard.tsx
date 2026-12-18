@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useMemo } from 'react';
+import Link from 'next/link';
 import {
   Area,
   AreaChart,
@@ -12,10 +13,19 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { ArrowDownRight, ArrowUpRight, CalendarCheck2, PackageCheck, Wallet } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowDownRight,
+  ArrowUpRight,
+  CalendarCheck2,
+  PackageCheck,
+  Wallet,
+} from 'lucide-react';
 import type {
+  BhpItem,
   CashflowLedgerEntry,
   PatientDetail,
+  Product,
   TransactionRecord,
 } from '@/lib/schemas';
 import type { AppointmentEnriched } from '@/types/database';
@@ -28,6 +38,8 @@ interface AdminDashboardProps {
   cashflow: CashflowLedgerEntry[];
   appointments: AppointmentEnriched[];
   patients: PatientDetail[];
+  products?: Product[];
+  bhpItems?: BhpItem[];
 }
 
 export function AdminDashboard({
@@ -35,6 +47,8 @@ export function AdminDashboard({
   cashflow,
   appointments,
   patients,
+  products = [],
+  bhpItems = [],
 }: AdminDashboardProps) {
   const todayWib = getTodayWIB();
   const monthPrefix = todayWib.slice(0, 7);
@@ -126,6 +140,32 @@ export function AdminDashboard({
       .sort((a, b) => b.revenue - a.revenue)
       .slice(0, 5);
   }, [transactions]);
+
+  const lowStockAlerts = useMemo(() => {
+    const prods = products
+      .filter((p) => p.stock_qty <= (p.min_stock ?? 5))
+      .map((p) => ({
+        key: `product:${p.id}`,
+        code: p.sku,
+        name: p.name,
+        type: 'Produk' as const,
+        stock: p.stock_qty,
+        min: p.min_stock ?? 5,
+        unit: p.unit,
+      }));
+    const bhps = bhpItems
+      .filter((b) => b.stock_qty <= (b.min_stock ?? 10))
+      .map((b) => ({
+        key: `bhp:${b.id}`,
+        code: b.code,
+        name: b.name,
+        type: 'BHP' as const,
+        stock: b.stock_qty,
+        min: b.min_stock ?? 10,
+        unit: b.unit,
+      }));
+    return [...prods, ...bhps].sort((a, b) => a.stock - b.stock);
+  }, [products, bhpItems]);
 
   return (
     <div className="space-y-6">
@@ -292,6 +332,52 @@ export function AdminDashboard({
           </div>
         </div>
       </div>
+
+      {/* Stock Alert Summary */}
+      {lowStockAlerts.length > 0 && (
+        <div className="bg-surface border border-hairline rounded-2xl overflow-hidden">
+          <div className="px-6 py-4 border-b border-hairline flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="p-2 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 shrink-0">
+                <AlertTriangle className="h-4 w-4" strokeWidth={1.85} />
+              </span>
+              <h2 className="font-display text-xl font-semibold text-ink-primary truncate">
+                Stok Perlu Perhatian
+              </h2>
+              <Badge tone="warning">{lowStockAlerts.length}</Badge>
+            </div>
+            <Link
+              href="/master?tab=stock"
+              className="text-xs font-medium text-accent hover:underline shrink-0"
+            >
+              Kelola Stok
+            </Link>
+          </div>
+          <div className="divide-y divide-hairline">
+            {lowStockAlerts.slice(0, 6).map((item) => (
+              <div
+                key={item.key}
+                className="px-6 py-3 flex items-center justify-between gap-3 text-xs"
+              >
+                <div className="min-w-0">
+                  <p className="font-medium text-ink-primary truncate">{item.name}</p>
+                  <p className="text-[11px] text-ink-muted">
+                    {item.type} • {item.code}
+                  </p>
+                </div>
+                <Badge tone={item.stock <= 0 ? 'danger' : 'warning'}>
+                  {item.stock <= 0 ? 'Habis' : `${item.stock} / ${item.min} ${item.unit}`}
+                </Badge>
+              </div>
+            ))}
+          </div>
+          {lowStockAlerts.length > 6 && (
+            <div className="px-6 py-2.5 bg-subtle/40 border-t border-hairline text-[11px] text-ink-muted">
+              +{lowStockAlerts.length - 6} item lainnya berada di batas minimum.
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Recent Cashflow Ledger */}
       <div className="bg-surface border border-hairline rounded-2xl overflow-hidden">

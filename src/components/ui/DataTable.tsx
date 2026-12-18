@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { cn } from '@/lib/utils/cn';
+import { CollapsibleFilterBar } from './CollapsibleFilterBar';
 
 export interface DataColumn<T> {
   key: string;
@@ -52,8 +53,14 @@ export function DataTable<T>({
   return (
     <div className="bg-surface border border-hairline rounded-2xl">
       {(searchMatcher || toolbarExtra) && (
-        <div className="sticky top-[116px] md:top-[76px] z-20 flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-hairline bg-surface/95 backdrop-blur-sm rounded-t-2xl">
-          {searchMatcher ? (
+        searchMatcher ? (
+          <CollapsibleFilterBar
+            variant="table-header"
+            label="Cari & Filter"
+            activeCount={query.trim() ? 1 : 0}
+            summaryText={query.trim() ? `"${query.trim()}"` : undefined}
+            actions={toolbarExtra}
+          >
             <div className="relative w-full sm:w-72">
               <Search
                 className="h-4 w-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -70,11 +77,12 @@ export function DataTable<T>({
                 className="w-full bg-canvas text-ink-primary placeholder:text-ink-muted border border-hairline rounded-xl pl-9 pr-3 py-2 text-xs focus:outline-none focus:border-accent"
               />
             </div>
-          ) : (
-            <div />
-          )}
-          {toolbarExtra && <div className="flex items-center gap-2">{toolbarExtra}</div>}
-        </div>
+          </CollapsibleFilterBar>
+        ) : (
+          <div className="flex flex-wrap items-center justify-end gap-2 px-4 py-3 border-b border-hairline bg-surface/95 backdrop-blur-sm rounded-t-2xl">
+            {toolbarExtra}
+          </div>
+        )
       )}
 
       <div className="overflow-x-auto luxury-scroll">

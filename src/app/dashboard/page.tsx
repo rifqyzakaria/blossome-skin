@@ -10,9 +10,11 @@ import { useRealtimeTable } from '@/hooks/useRealtimeTable';
 import { getClinicRepository } from '@/lib/services/clinic-repository';
 import type {
   AppointmentStatus,
+  BhpItem,
   CashflowLedgerEntry,
   DoctorSchedule,
   PatientDetail,
+  Product,
   StaffFeeRule,
   TransactionRecord,
 } from '@/lib/schemas';
@@ -72,6 +74,8 @@ export default function DashboardPage() {
   const [cashflow, setCashflow] = useState<CashflowLedgerEntry[]>([]);
   const [appointments, setAppointments] = useState<AppointmentEnriched[]>([]);
   const [patients, setPatients] = useState<PatientDetail[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [bhpItems, setBhpItems] = useState<BhpItem[]>([]);
   const [schedules, setSchedules] = useState<DoctorSchedule[]>([]);
   const [feeRules, setFeeRules] = useState<StaffFeeRule[]>([]);
 
@@ -89,12 +93,16 @@ export default function DashboardPage() {
       setAppointments(aptList);
 
       if (role === 'superuser' || role === 'admin') {
-        const [cfList, patList] = await Promise.all([
+        const [cfList, patList, prodList, bhpList] = await Promise.all([
           repo.listCashflowLedger(),
           repo.listPatients(),
+          repo.listProducts(),
+          repo.listBhpItems(),
         ]);
         setCashflow(cfList);
         setPatients(patList);
+        setProducts(prodList);
+        setBhpItems(bhpList);
       } else if (role === 'doctor') {
         const schedList = await repo.listDoctorSchedules();
         const myDocId = session.doctorDetail?.id;
@@ -120,7 +128,7 @@ export default function DashboardPage() {
   }, [loadData]);
 
   useRealtimeTable(
-    ['appointments', 'transactions', 'cashflow_ledger', 'doctor_schedules'],
+    ['appointments', 'transactions', 'cashflow_ledger', 'doctor_schedules', 'products', 'bhp_items'],
     () => {
       void loadData();
     },
@@ -170,6 +178,8 @@ export default function DashboardPage() {
           cashflow={cashflow}
           appointments={appointments}
           patients={patients}
+          products={products}
+          bhpItems={bhpItems}
         />
       )}
       {role === 'doctor' && (

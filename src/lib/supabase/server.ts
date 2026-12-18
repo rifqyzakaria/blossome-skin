@@ -1,5 +1,6 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { cookies } from 'next/headers';
+import { createTimedFetch, getServerSupabaseUrl } from './fetch';
 
 type CookieEntry = {
   name: string;
@@ -8,7 +9,7 @@ type CookieEntry = {
 };
 
 export async function createServerSupabaseClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
+  const url = getServerSupabaseUrl();
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '';
   if (!url || !anonKey) {
     throw new Error('Supabase environment variables are not configured.');
@@ -16,6 +17,9 @@ export async function createServerSupabaseClient() {
 
   const cookieStore = await cookies();
   return createServerClient(url, anonKey, {
+    global: {
+      fetch: createTimedFetch(8000),
+    },
     cookies: {
       getAll() {
         return cookieStore.getAll();

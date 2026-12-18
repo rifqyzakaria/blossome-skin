@@ -17,6 +17,7 @@ import type {
   PatientDetail,
   Product,
   ProductCategory,
+  StockMovement,
   Treatment,
   TreatmentCategoryItem,
 } from '@/lib/schemas';
@@ -77,6 +78,10 @@ const BhpMaster = dynamic(
   () => import('@/components/master/BhpMaster').then((m) => m.BhpMaster),
   { ssr: false, loading: () => <TabSkeleton /> },
 );
+const StockMonitoring = dynamic(
+  () => import('@/components/master/StockMonitoring').then((m) => m.StockMonitoring),
+  { ssr: false, loading: () => <TabSkeleton /> },
+);
 const FeeTypeManager = dynamic(
   () => import('@/components/settings/FeeTypeManager').then((m) => m.FeeTypeManager),
   { ssr: false, loading: () => <TabSkeleton /> },
@@ -93,6 +98,7 @@ type MasterTab =
   | 'products'
   | 'product_categories'
   | 'bhp'
+  | 'stock'
   | 'additional_fees';
 
 function MasterDataWorkspace() {
@@ -128,6 +134,9 @@ function MasterDataWorkspace() {
       list.push({ key: 'product_categories', label: 'Kategori Produk' });
     }
     if (can('bhp', 'read')) list.push({ key: 'bhp', label: 'Master BHP' });
+    if (can('products', 'read') || can('bhp', 'read')) {
+      list.push({ key: 'stock', label: 'Monitoring Stok' });
+    }
     if (can('additional_fees', 'read') || role === 'superuser') {
       list.push({ key: 'additional_fees', label: 'Biaya Opsional' });
     }
@@ -147,6 +156,7 @@ function MasterDataWorkspace() {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<ProductCategory[]>([]);
   const [bhpItems, setBhpItems] = useState<BhpItem[]>([]);
+  const [stockMovements, setStockMovements] = useState<StockMovement[]>([]);
   const [feeTypes, setFeeTypes] = useState<AdditionalFeeType[]>([]);
 
   const loadedTabsRef = useRef<Set<MasterTab>>(new Set());
@@ -181,6 +191,8 @@ function MasterDataWorkspace() {
           return can('nurses', 'read') || role === 'superuser';
         case 'marketers':
           return can('marketers', 'read') || role === 'superuser';
+        case 'stock':
+          return can('products', 'read') || can('bhp', 'read');
         default:
           return can(targetTab, 'read');
       }
@@ -250,6 +262,19 @@ function MasterDataWorkspace() {
           case 'bhp':
             setBhpItems(await repo.listBhpItems());
             break;
+          case 'stock': {
+            const [prods, cats, bhps, moves] = await Promise.all([
+              repo.listProducts(),
+              repo.listProductCategories(),
+              repo.listBhpItems(),
+              repo.listStockMovements(),
+            ]);
+            setProducts(prods);
+            setCategories(cats);
+            setBhpItems(bhps);
+            setStockMovements(moves);
+            break;
+          }
           case 'additional_fees':
             setFeeTypes(await repo.listAdditionalFeeTypes());
             break;
@@ -274,7 +299,7 @@ function MasterDataWorkspace() {
     await loadTab(tab, true);
   }, [tab, loadTab]);
 
-  useRealtimeTable(['master', 'products', 'bhp_items', 'settings'], () => {
+  useRealtimeTable(['master', 'products', 'bhp_items', 'stock_movements', 'settings'], () => {
     loadedTabsRef.current.clear();
     void loadTab(tab, true);
   });
@@ -404,6 +429,19 @@ function MasterDataWorkspace() {
           canDelete={can('bhp', 'delete')}
           canReadCost={canReadCost}
           canEditCost={canEditCost}
+          onChanged={refreshActiveTab}
+        />
+      )}
+
+      {tab === 'stock' && (can('products', 'read') || can('bhp', 'read')) && (
+        <StockMonitoring
+          products={products}
+          categories={categories}
+          bhpItems={bhpItems}
+          movements={stockMovements}
+          canAdjustProducts={role === 'superuser' || role === 'admin'}
+          canAdjustBhp={role === 'superuser' || role === 'admin' || role === 'nurse'}
+          canReadCost={canReadCost}
           onChanged={refreshActiveTab}
         />
       )}

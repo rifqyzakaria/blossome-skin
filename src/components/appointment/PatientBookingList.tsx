@@ -8,6 +8,7 @@ import type { AppointmentEnriched } from '@/types/database';
 import { cn } from '@/lib/utils/cn';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { CollapsibleFilterBar } from '@/components/ui/CollapsibleFilterBar';
 import { Field, SelectInput } from '@/components/ui/Field';
 import { Modal } from '@/components/ui/Modal';
 
@@ -97,7 +98,17 @@ export function PatientBookingList({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <CollapsibleFilterBar
+        desktopSticky={false}
+        label="Filter Status"
+        activeCount={filterStatus === 'all' ? 0 : 1}
+        summaryText={filterStatus === 'all' ? 'Semua' : STATUS_META[filterStatus].label}
+        actions={
+          <span className="text-xs text-ink-muted tabular-nums whitespace-nowrap">
+            {visibleList.length} jadwal
+          </span>
+        }
+      >
         <div className="flex flex-wrap gap-1.5">
           {(
             [
@@ -124,10 +135,7 @@ export function PatientBookingList({
             </button>
           ))}
         </div>
-        <span className="text-xs text-ink-muted tabular-nums">
-          {visibleList.length} jadwal
-        </span>
-      </div>
+      </CollapsibleFilterBar>
 
       {visibleList.length === 0 ? (
         <div className="bg-surface border border-hairline rounded-2xl p-10 text-center text-sm text-ink-muted">

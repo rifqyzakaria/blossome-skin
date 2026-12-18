@@ -17,6 +17,7 @@ import {
   ProductInputSchema,
   StaffFeePayoutInputSchema,
   StaffFeeRuleInputSchema,
+  StockAdjustmentInputSchema,
   SuperuserResetPasswordSchema,
   ThemeConfigSchema,
   TreatmentCategoryInputSchema,
@@ -62,6 +63,8 @@ import {
   type StaffFeeRole,
   type StaffFeeRule,
   type StaffFeeRuleInput,
+  type StockAdjustmentInput,
+  type StockMovement,
   type SuperuserResetPasswordInput,
   type ThemeConfig,
   type TransactionRecord,
@@ -229,6 +232,7 @@ export type ClinicTableEvent =
   | 'staff_fees'
   | 'products'
   | 'bhp_items'
+  | 'stock_movements'
   | 'notifications'
   | 'master'
   | 'settings';
@@ -376,6 +380,12 @@ export interface ClinicRepository {
   saveBhpItem(input: BhpInput, id?: string): Promise<BhpItem>;
   deleteBhpItem(id: string): Promise<void>;
 
+  listStockMovements(limit?: number): Promise<StockMovement[]>;
+  adjustInventoryStock(
+    session: ClinicSessionState,
+    input: StockAdjustmentInput,
+  ): Promise<{ stock_before: number; stock_after: number; movement: StockMovement }>;
+
   listAdditionalFeeTypes(): Promise<AdditionalFeeType[]>;
   saveAdditionalFeeType(
     requesterRole: UserRole,
@@ -520,7 +530,11 @@ export class LocalDemoClinicRepository implements ClinicRepository {
     raw.bhp_items = raw.bhp_items.map((b) => ({
       ...b,
       sell_price: typeof b.sell_price === 'number' ? b.sell_price : (seedBhpSell.get(b.id) ?? 0),
+      min_stock: typeof b.min_stock === 'number' ? b.min_stock : 10,
     }));
+    if (!Array.isArray(raw.stock_movements)) {
+      raw.stock_movements = seed.stock_movements;
+    }
     raw.additional_fee_types = raw.additional_fee_types.map((f) => ({
       ...f,
       cost_price: typeof f.cost_price === 'number' ? f.cost_price : (seedFeeCost.get(f.id) ?? 0),
@@ -2267,6 +2281,16 @@ export class LocalDemoClinicRepository implements ClinicRepository {
     const txId = createId();
     const itemSnapshots: TransactionRecord['items'] = [];
     const bhpSnapshots: TransactionRecord['bhp_usages'] = [];
+    const pendingMovements: Array<{
+      item_type: 'product' | 'bhp';
+      item_id: string;
+      item_code: string;
+      item_name: string;
+      unit: string;
+      qty: number;
+      stock_before: number;
+      stock_after: number;
+    }> = [];
     const feeTypeMap = new Map(state.additional_fee_types.map((f) => [f.id, f]));
     const feeSnapshots: TransactionRecord['additional_fees'] = parsed.additional_fees.map((fee) => ({
       id: createId(),
@@ -2304,7 +2328,18 @@ export class LocalDemoClinicRepository implements ClinicRepository {
             `Stok produk "${prod.name}" tidak mencukupi (tersedia ${prod.stock_qty} ${prod.unit}).`,
           );
         }
+        const beforeQty = prod.stock_qty;
         prod.stock_qty = subMoney(prod.stock_qty, item.qty);
+        pendingMovements.push({
+          item_type: 'product',
+          item_id: prod.id,
+          item_code: prod.sku,
+          item_name: prod.name,
+          unit: prod.unit,
+          qty: item.qty,
+          stock_before: beforeQty,
+          stock_after: prod.stock_qty,
+        });
         const unitCost = prod.cost_price ?? 0;
         itemSnapshots.push({
           id: createId(),
@@ -2330,7 +2365,18 @@ export class LocalDemoClinicRepository implements ClinicRepository {
           `Stok BHP "${bhp.name}" tidak mencukupi (tersedia ${bhp.stock_qty} ${bhp.unit}).`,
         );
       }
+      const beforeBhpQty = bhp.stock_qty;
       bhp.stock_qty = subMoney(bhp.stock_qty, bhpUsage.qty_used);
+      pendingMovements.push({
+        item_type: 'bhp',
+        item_id: bhp.id,
+        item_code: bhp.code,
+        item_name: bhp.name,
+        unit: bhp.unit,
+        qty: bhpUsage.qty_used,
+        stock_before: beforeBhpQty,
+        stock_after: bhp.stock_qty,
+      });
       bhpSnapshots.push({
         id: createId(),
         transaction_id: txId,
@@ -2497,12 +2543,33 @@ export class LocalDemoClinicRepository implements ClinicRepository {
       });
     }
 
+    if (pendingMovements.length > 0) {
+      const createdMovements: StockMovement[] = pendingMovements.map((m) => ({
+        id: createId(),
+        item_type: m.item_type,
+        item_id: m.item_id,
+        item_code: m.item_code,
+        item_name: m.item_name,
+        unit: m.unit,
+        movement_type: 'out',
+        qty_change: -m.qty,
+        stock_before: m.stock_before,
+        stock_after: m.stock_after,
+        notes: `Transaksi ${invoiceNumber}`,
+        actor_id: session.profile?.id ?? null,
+        actor_name: session.profile?.full_name ?? 'Sistem',
+        created_at: nowIso,
+      }));
+      state.stock_movements = [...createdMovements, ...(state.stock_movements ?? [])];
+    }
+
     this.appendAudit(state, 'transactions', createdTx.id, 'INSERT', null, createdTx, session.profile.id);
     this.writeState(state, [
       'transactions',
       'cashflow_ledger',
       'products',
       'bhp_items',
+      'stock_movements',
       'appointments',
       'notifications',
     ]);
@@ -2916,6 +2983,106 @@ export class LocalDemoClinicRepository implements ClinicRepository {
       this.writeState(state, 'notifications');
     }
   }
+
+  async listStockMovements(limit = 150): Promise<StockMovement[]> {
+    return [...(this.readState().stock_movements ?? [])]
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .slice(0, limit);
+  }
+
+  async adjustInventoryStock(
+    session: ClinicSessionState,
+    input: StockAdjustmentInput,
+  ): Promise<{ stock_before: number; stock_after: number; movement: StockMovement }> {
+    const profile = session.profile;
+    if (!profile) throw new Error('Sesi tidak valid.');
+    const parsed = StockAdjustmentInputSchema.parse(input);
+
+    const canAdjust =
+      profile.role === 'superuser' ||
+      profile.role === 'admin' ||
+      (profile.role === 'nurse' && parsed.item_type === 'bhp');
+    if (!canAdjust) {
+      throw new Error('Anda tidak memiliki izin mengubah stok item ini.');
+    }
+
+    const state = this.readState();
+    const nowIso = new Date().toISOString();
+    let itemCode = '';
+    let itemName = '';
+    let unit = 'pcs';
+    let stockBefore = 0;
+    let stockAfter = 0;
+
+    if (parsed.item_type === 'product') {
+      const idx = state.products.findIndex((p) => p.id === parsed.item_id);
+      const target = idx !== -1 ? state.products[idx] : undefined;
+      if (!target) throw new Error('Produk tidak ditemukan.');
+      stockBefore = target.stock_qty;
+      stockAfter =
+        parsed.movement_type === 'in'
+          ? stockBefore + parsed.qty
+          : parsed.movement_type === 'out'
+            ? subMoney(stockBefore, parsed.qty)
+            : parsed.qty;
+      if (stockAfter < 0) {
+        throw new Error(`Stok produk tidak mencukupi (tersedia ${stockBefore} ${target.unit}).`);
+      }
+      itemCode = target.sku;
+      itemName = target.name;
+      unit = target.unit;
+      state.products[idx] = { ...target, stock_qty: stockAfter };
+    } else {
+      const idx = state.bhp_items.findIndex((b) => b.id === parsed.item_id);
+      const target = idx !== -1 ? state.bhp_items[idx] : undefined;
+      if (!target) throw new Error('Item BHP tidak ditemukan.');
+      stockBefore = target.stock_qty;
+      stockAfter =
+        parsed.movement_type === 'in'
+          ? stockBefore + parsed.qty
+          : parsed.movement_type === 'out'
+            ? subMoney(stockBefore, parsed.qty)
+            : parsed.qty;
+      if (stockAfter < 0) {
+        throw new Error(`Stok BHP tidak mencukupi (tersedia ${stockBefore} ${target.unit}).`);
+      }
+      itemCode = target.code;
+      itemName = target.name;
+      unit = target.unit;
+      state.bhp_items[idx] = { ...target, stock_qty: stockAfter };
+    }
+
+    const movement: StockMovement = {
+      id: createId(),
+      item_type: parsed.item_type,
+      item_id: parsed.item_id,
+      item_code: itemCode,
+      item_name: itemName,
+      unit,
+      movement_type: parsed.movement_type,
+      qty_change: subMoney(stockAfter, stockBefore),
+      stock_before: stockBefore,
+      stock_after: stockAfter,
+      notes: parsed.notes,
+      actor_id: profile.id,
+      actor_name: profile.full_name,
+      created_at: nowIso,
+    };
+
+    state.stock_movements = [movement, ...(state.stock_movements ?? [])];
+    this.appendAudit(
+      state,
+      parsed.item_type === 'product' ? 'products' : 'bhp_items',
+      parsed.item_id,
+      'UPDATE',
+      { stock_qty: stockBefore },
+      { stock_qty: stockAfter, movement_type: parsed.movement_type, notes: parsed.notes },
+      profile.id,
+    );
+    this.writeState(state, ['products', 'bhp_items', 'stock_movements']);
+
+    return { stock_before: stockBefore, stock_after: stockAfter, movement };
+  }
 }
 
 /**
@@ -2963,8 +3130,15 @@ export class SupabaseClinicRepository implements ClinicRepository {
   async getCurrentSession(): Promise<ClinicSessionState> {
     const supabase = this.client();
     const {
-      data: { user },
-    } = await supabase.auth.getUser();
+      data: { session: activeSession },
+    } = await supabase.auth.getSession();
+    let user = activeSession?.user ?? null;
+    if (!user) {
+      const {
+        data: { user: fetchedUser },
+      } = await supabase.auth.getUser();
+      user = fetchedUser ?? null;
+    }
     if (!user) {
       return {
         profile: null,
@@ -3928,6 +4102,91 @@ export class SupabaseClinicRepository implements ClinicRepository {
       .update({ is_read: true })
       .eq('is_read', false)
       .or(`recipient_user_id.eq.${profile.id},and(recipient_user_id.is.null,recipient_role.eq.${profile.role})`);
+  }
+
+  async listStockMovements(limit = 150): Promise<StockMovement[]> {
+    const { data, error } = await this.client()
+      .from('stock_movements')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(limit);
+    if (error) {
+      // Graceful fallback when migration 010 is not yet applied
+      if (error.code === '42P01' || error.code === 'PGRST205') return [];
+      throw new Error(error.message);
+    }
+    return (data as StockMovement[]) ?? [];
+  }
+
+  async adjustInventoryStock(
+    session: ClinicSessionState,
+    input: StockAdjustmentInput,
+  ): Promise<{ stock_before: number; stock_after: number; movement: StockMovement }> {
+    const profile = session.profile;
+    if (!profile) throw new Error('Sesi tidak valid.');
+    const parsed = StockAdjustmentInputSchema.parse(input);
+    const sb = this.client();
+
+    const { data, error } = await sb.rpc('adjust_inventory_stock', {
+      p_item_type: parsed.item_type,
+      p_item_id: parsed.item_id,
+      p_movement_type: parsed.movement_type,
+      p_qty: parsed.qty,
+      p_notes: parsed.notes,
+    });
+
+    if (!error && data) {
+      return data as { stock_before: number; stock_after: number; movement: StockMovement };
+    }
+
+    // Fallback when RPC migration 010 is not yet deployed
+    if (error && (error.code === '42883' || error.code === 'PGRST202')) {
+      const table = parsed.item_type === 'product' ? 'products' : 'bhp_items';
+      const { data: row, error: fetchErr } = await sb
+        .from(table)
+        .select('*')
+        .eq('id', parsed.item_id)
+        .single();
+      if (fetchErr || !row) throw new Error(fetchErr?.message ?? 'Item tidak ditemukan.');
+
+      const record = row as Record<string, unknown>;
+      const stockBefore = Number(record.stock_qty ?? 0);
+      const stockAfter =
+        parsed.movement_type === 'in'
+          ? stockBefore + parsed.qty
+          : parsed.movement_type === 'out'
+            ? subMoney(stockBefore, parsed.qty)
+            : parsed.qty;
+      if (stockAfter < 0) {
+        throw new Error(`Stok tidak mencukupi (tersedia ${stockBefore}).`);
+      }
+
+      const { error: updErr } = await sb
+        .from(table)
+        .update({ stock_qty: stockAfter })
+        .eq('id', parsed.item_id);
+      if (updErr) throw new Error(updErr.message);
+
+      const fallbackMovement: StockMovement = {
+        id: createId(),
+        item_type: parsed.item_type,
+        item_id: parsed.item_id,
+        item_code: String(parsed.item_type === 'product' ? (record.sku ?? '-') : (record.code ?? '-')),
+        item_name: String(record.name ?? 'Item'),
+        unit: String(record.unit ?? 'pcs'),
+        movement_type: parsed.movement_type,
+        qty_change: subMoney(stockAfter, stockBefore),
+        stock_before: stockBefore,
+        stock_after: stockAfter,
+        notes: parsed.notes,
+        actor_id: profile.id,
+        actor_name: profile.full_name,
+        created_at: new Date().toISOString(),
+      };
+      return { stock_before: stockBefore, stock_after: stockAfter, movement: fallbackMovement };
+    }
+
+    throw new Error(error?.message ?? 'Gagal memperbarui stok.');
   }
 }
 

@@ -1,4 +1,5 @@
 import { createBrowserClient } from '@supabase/ssr';
+import { createTimedFetch } from './fetch';
 
 let browserClient: ReturnType<typeof createBrowserClient> | null = null;
 
@@ -17,6 +18,10 @@ export function createBrowserSupabaseClient() {
   if (!url || !anonKey) {
     throw new Error('Supabase environment variables are not configured.');
   }
-  browserClient = createBrowserClient(url, anonKey);
+  browserClient = createBrowserClient(url, anonKey, {
+    global: {
+      fetch: createTimedFetch(10_000),
+    },
+  });
   return browserClient;
 }

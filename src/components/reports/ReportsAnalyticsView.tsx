@@ -51,6 +51,7 @@ import { cn } from '@/lib/utils/cn';
 import { Badge } from '@/components/ui/Badge';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { Button } from '@/components/ui/Button';
+import { CollapsibleFilterBar } from '@/components/ui/CollapsibleFilterBar';
 import { DataTable } from '@/components/ui/DataTable';
 import { useToast } from '@/components/ui/ToastProvider';
 
@@ -436,7 +437,16 @@ export function ReportsAnalyticsView({
 
     const bhpMapUsage = new Map<
       string,
-      { id: string; code: string; name: string; unit: string; qtyUsed: number; cost: number; stockQty: number }
+      {
+        id: string;
+        code: string;
+        name: string;
+        unit: string;
+        qtyUsed: number;
+        cost: number;
+        stockQty: number;
+        minStock: number;
+      }
     >();
     for (const tx of paidTx) {
       for (const b of tx.bhp_usages) {
@@ -449,6 +459,7 @@ export function ReportsAnalyticsView({
           qtyUsed: 0,
           cost: 0,
           stockQty: master?.stock_qty ?? 0,
+          minStock: master?.min_stock ?? 10,
         };
         cur.qtyUsed += b.qty_used;
         cur.cost += b.total_bhp_cost;
@@ -458,10 +469,28 @@ export function ReportsAnalyticsView({
 
     const productRows = Array.from(prodSales.values()).sort((a, b) => b.revenue - a.revenue);
     const bhpRows = Array.from(bhpMapUsage.values()).sort((a, b) => b.cost - a.cost);
-    const lowStockCount = products.filter((p) => p.stock_qty <= p.min_stock).length;
+    const bhpStockRows = bhpItems
+      .map((b) => {
+        const usage = bhpMapUsage.get(b.id);
+        const minStock = b.min_stock ?? 10;
+        return {
+          id: b.id,
+          code: b.code,
+          name: b.name,
+          unit: b.unit,
+          qtyUsed: usage?.qtyUsed ?? 0,
+          cost: usage?.cost ?? 0,
+          stockQty: b.stock_qty,
+          minStock,
+        };
+      })
+      .sort((a, b) => (a.stockQty - a.minStock) - (b.stockQty - b.minStock));
+    const lowStockProducts = products.filter((p) => p.stock_qty <= p.min_stock).length;
+    const lowStockBhp = bhpItems.filter((b) => b.stock_qty <= (b.min_stock ?? 10)).length;
+    const lowStockCount = lowStockProducts + lowStockBhp;
 
-    return { productRows, bhpRows, lowStockCount };
-  }, [paidTx, products, productCatMap, productMap, bhpMap]);
+    return { productRows, bhpRows, bhpStockRows, lowStockCount };
+  }, [paidTx, products, bhpItems, productCatMap, productMap, bhpMap]);
 
   const cashflowMetrics = useMemo(() => {
     const inflow = sumMoney(
@@ -996,10 +1025,43 @@ export function ReportsAnalyticsView({
 
   return (
     <div className="space-y-5">
-      {/* Sticky Filter & Direct Export Toolbar */}
-      <div className="sticky top-[116px] md:top-[76px] z-20 bg-surface/95 backdrop-blur-sm border border-hairline rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      {/* Collapsible Filter & Direct Export Toolbar (Non-sticky in PWA/Mobile) */}
+      <CollapsibleFilterBar
+        label="Filter Laporan"
+        activeCount={
+          (doctorFilter !== 'ALL' ? 1 : 0) +
+          (paymentFilter !== 'ALL' ? 1 : 0) +
+          (preset !== 'month' ? 1 : 0)
+        }
+        summaryText={periodLabel}
+        actions={
+          <div className="flex items-center gap-1.5">
+            <Button size="sm" variant="secondary" onClick={() => void handleExport('csv')}>
+              <FileSpreadsheet className="h-3.5 w-3.5 text-accent" />
+              <span className="hidden sm:inline">CSV</span>
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={exporting === 'jpg'}
+              onClick={() => void handleExport('jpg')}
+            >
+              <ImageIcon className="h-3.5 w-3.5 text-accent" />
+              <span className="hidden sm:inline">JPG</span>
+            </Button>
+            <Button
+              size="sm"
+              loading={exporting === 'pdf'}
+              onClick={() => void handleExport('pdf')}
+            >
+              <FileDown className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">PDF</span>
+            </Button>
+          </div>
+        }
+      >
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl bg-subtle/80 border border-hairline p-1 gap-0.5">
+          <div className="inline-flex rounded-xl bg-subtle/80 border border-hairline p-1 gap-0.5 flex-wrap">
             {(
               [
                 ['today', 'Hari Ini'],
@@ -1025,7 +1087,7 @@ export function ReportsAnalyticsView({
             ))}
           </div>
 
-          <div className="flex items-center gap-1.5 text-xs">
+          <div className="flex items-center gap-1.5 text-xs flex-wrap">
             <input
               type="date"
               aria-label="Dari tanggal"
@@ -1088,31 +1150,7 @@ export function ReportsAnalyticsView({
             <option value="qris">QRIS</option>
           </select>
         </div>
-
-        <div className="flex items-center gap-1.5">
-          <Button size="sm" variant="secondary" onClick={() => void handleExport('csv')}>
-            <FileSpreadsheet className="h-3.5 w-3.5 text-accent" />
-            <span>CSV</span>
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            loading={exporting === 'jpg'}
-            onClick={() => void handleExport('jpg')}
-          >
-            <ImageIcon className="h-3.5 w-3.5 text-accent" />
-            <span>JPG</span>
-          </Button>
-          <Button
-            size="sm"
-            loading={exporting === 'pdf'}
-            onClick={() => void handleExport('pdf')}
-          >
-            <FileDown className="h-3.5 w-3.5" />
-            <span>PDF</span>
-          </Button>
-        </div>
-      </div>
+      </CollapsibleFilterBar>
 
       {/* Official Report Export Context Summary Bar */}
       <div className="bg-surface border border-hairline rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -1644,8 +1682,33 @@ export function ReportsAnalyticsView({
                 header: 'Sisa Stok',
                 align: 'right',
                 render: (p) => (
-                  <Badge tone={p.stockQty <= p.minStock ? 'danger' : 'success'}>
+                  <Badge tone={p.stockQty <= 0 ? 'danger' : p.stockQty <= p.minStock ? 'warning' : 'success'}>
                     {p.stockQty} {p.unit}
+                  </Badge>
+                ),
+              },
+            ]}
+          />
+
+          <DataTable
+            data={inventoryStats.bhpStockRows}
+            keyExtractor={(b) => b.id}
+            searchPlaceholder="Cari kode atau nama bahan (BHP)..."
+            searchMatcher={(b, q) =>
+              b.code.toLowerCase().includes(q) || b.name.toLowerCase().includes(q)
+            }
+            columns={[
+              { key: 'code', header: 'Kode BHP', render: (b) => <span className="font-mono text-xs">{b.code}</span> },
+              { key: 'name', header: 'Bahan Habis Pakai', render: (b) => <span className="font-semibold">{b.name}</span> },
+              { key: 'used', header: 'Terpakai', align: 'center', render: (b) => <span className="tabular-nums font-medium">{b.qtyUsed} {b.unit}</span> },
+              { key: 'cost', header: 'Beban BHP', align: 'right', render: (b) => <span className="font-semibold tabular-nums">{formatIDR(b.cost)}</span> },
+              {
+                key: 'stock',
+                header: 'Sisa Stok',
+                align: 'right',
+                render: (b) => (
+                  <Badge tone={b.stockQty <= 0 ? 'danger' : b.stockQty <= b.minStock ? 'warning' : 'success'}>
+                    {b.stockQty <= 0 ? 'Habis' : b.stockQty <= b.minStock ? `Menipis (${b.stockQty})` : `${b.stockQty} ${b.unit}`}
                   </Badge>
                 ),
               },

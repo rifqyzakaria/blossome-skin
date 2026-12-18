@@ -2,15 +2,17 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { AccountInputSchema, type UserProfile } from '@/lib/schemas';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
+import { createTimedFetch, getServerSupabaseUrl } from '@/lib/supabase/fetch';
 import { buildDefaultUsername, normalizePhone, normalizeUsername } from '@/lib/utils/identifier';
 
 function createAdminClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
+  const url = getServerSupabaseUrl();
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? '';
   if (!url || !serviceKey) {
     return null;
   }
   return createClient(url, serviceKey, {
+    global: { fetch: createTimedFetch(10_000) },
     auth: { autoRefreshToken: false, persistSession: false },
   });
 }

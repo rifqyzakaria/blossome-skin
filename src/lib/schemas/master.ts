@@ -179,8 +179,50 @@ export const BhpItemSchema = z.object({
   unit_cost: nonNegativeNum('Harga modal satuan tidak boleh negatif'),
   sell_price: nonNegativeNum('Harga jual satuan tidak boleh negatif').default(0),
   stock_qty: nonNegativeNum('Stok gudang tidak boleh negatif'),
+  min_stock: nonNegativeNum('Stok minimum tidak boleh negatif').default(10),
 });
 export const BhpInputSchema = BhpItemSchema.omit(omitAuto);
+
+export const STOCK_ITEM_TYPES = ['product', 'bhp'] as const;
+export const StockItemTypeSchema = z.enum(STOCK_ITEM_TYPES);
+
+export const STOCK_MOVEMENT_TYPES = ['in', 'out', 'opname'] as const;
+export const StockMovementTypeSchema = z.enum(STOCK_MOVEMENT_TYPES);
+
+export const StockMovementSchema = z.object({
+  id: uuidSchema(),
+  item_type: StockItemTypeSchema,
+  item_id: uuidSchema(),
+  item_code: z.string().min(1),
+  item_name: z.string().min(1),
+  unit: z.string().min(1),
+  movement_type: StockMovementTypeSchema,
+  qty_change: z.number(),
+  stock_before: z.number().nonnegative(),
+  stock_after: z.number().nonnegative(),
+  notes: z.string().default(''),
+  actor_id: uuidSchema().nullable().default(null),
+  actor_name: z.string().default('Sistem'),
+  created_at: z.string(),
+});
+
+export const StockAdjustmentInputSchema = z
+  .object({
+    item_type: StockItemTypeSchema,
+    item_id: uuidSchema('Item wajib dipilih'),
+    movement_type: StockMovementTypeSchema,
+    qty: z.number().nonnegative('Jumlah stok tidak boleh negatif'),
+    notes: z.string().trim().max(240, 'Catatan maksimal 240 karakter').default(''),
+  })
+  .superRefine((data, ctx) => {
+    if ((data.movement_type === 'in' || data.movement_type === 'out') && data.qty <= 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['qty'],
+        message: 'Jumlah stok masuk/keluar harus lebih dari 0',
+      });
+    }
+  });
 
 export const AdditionalFeeTypeSchema = z.object({
   id: uuidSchema(),
@@ -218,5 +260,9 @@ export type Product = z.infer<typeof ProductSchema>;
 export type ProductInput = z.input<typeof ProductInputSchema>;
 export type BhpItem = z.infer<typeof BhpItemSchema>;
 export type BhpInput = z.input<typeof BhpInputSchema>;
+export type StockItemType = z.infer<typeof StockItemTypeSchema>;
+export type StockMovementType = z.infer<typeof StockMovementTypeSchema>;
+export type StockMovement = z.infer<typeof StockMovementSchema>;
+export type StockAdjustmentInput = z.input<typeof StockAdjustmentInputSchema>;
 export type AdditionalFeeType = z.infer<typeof AdditionalFeeTypeSchema>;
 export type AdditionalFeeInput = z.input<typeof AdditionalFeeInputSchema>;
