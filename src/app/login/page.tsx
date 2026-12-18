@@ -103,8 +103,15 @@ export default function LoginPage() {
       }
 
       const next = await login(parsed.data.identifier, parsed.data.password);
-      pushToast(`Selamat datang, ${next.profile?.full_name ?? 'Pengguna'}.`, 'success');
-      router.replace('/dashboard');
+      if (!next.profile) {
+        throw new Error('Profil akun tidak ditemukan atau tidak aktif.');
+      }
+      pushToast(`Selamat datang, ${next.profile.full_name}.`, 'success');
+      if (!isDemoMode && typeof window !== 'undefined') {
+        window.location.replace('/dashboard');
+      } else {
+        router.replace('/dashboard');
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Gagal masuk ke sistem.';
       setErrorMsg(msg);

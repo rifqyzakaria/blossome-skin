@@ -1,6 +1,6 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { cookies } from 'next/headers';
-import { createTimedFetch, getServerSupabaseUrl } from './fetch';
+import { createTimedFetch, getServerSupabaseUrl, SUPABASE_AUTH_COOKIE_NAME } from './fetch';
 
 type CookieEntry = {
   name: string;
@@ -17,6 +17,9 @@ export async function createServerSupabaseClient() {
 
   const cookieStore = await cookies();
   return createServerClient(url, anonKey, {
+    cookieOptions: {
+      name: SUPABASE_AUTH_COOKIE_NAME,
+    },
     global: {
       fetch: createTimedFetch(8000),
     },

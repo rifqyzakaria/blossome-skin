@@ -1,5 +1,5 @@
 import { createBrowserClient } from '@supabase/ssr';
-import { createTimedFetch } from './fetch';
+import { createTimedFetch, SUPABASE_AUTH_COOKIE_NAME } from './fetch';
 
 let browserClient: ReturnType<typeof createBrowserClient> | null = null;
 
@@ -19,6 +19,9 @@ export function createBrowserSupabaseClient() {
     throw new Error('Supabase environment variables are not configured.');
   }
   browserClient = createBrowserClient(url, anonKey, {
+    cookieOptions: {
+      name: SUPABASE_AUTH_COOKIE_NAME,
+    },
     global: {
       fetch: createTimedFetch(10_000),
     },

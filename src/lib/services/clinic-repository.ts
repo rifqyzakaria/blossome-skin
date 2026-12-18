@@ -3151,11 +3151,15 @@ export class SupabaseClinicRepository implements ClinicRepository {
       };
     }
 
-    const { data: profileData } = await supabase
+    const { data: profileData, error: profileErr } = await supabase
       .from('users_profile')
       .select('*')
       .eq('auth_user_id', user.id)
       .single();
+
+    if (profileErr && profileErr.code !== 'PGRST116') {
+      throw new Error(profileErr.message);
+    }
 
     const profile = (profileData as UserProfile | null) ?? null;
     if (!profile) {
@@ -3248,7 +3252,13 @@ export class SupabaseClinicRepository implements ClinicRepository {
       password: parsed.password,
     });
     if (error) throw new Error(error.message);
-    return this.getCurrentSession();
+
+    const nextSession = await this.getCurrentSession();
+    if (!nextSession.profile) {
+      await this.client().auth.signOut().catch(() => undefined);
+      throw new Error('Profil akun tidak ditemukan atau tidak aktif. Hubungi admin.');
+    }
+    return nextSession;
   }
 
   async logout(): Promise<void> {

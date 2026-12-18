@@ -1,12 +1,23 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
-import { createTimedFetch, getServerSupabaseUrl } from './fetch';
+import {
+  createTimedFetch,
+  getServerSupabaseUrl,
+  hasSupabaseAuthCookie,
+  SUPABASE_AUTH_COOKIE_NAME,
+} from './fetch';
 
 type CookieEntry = {
   name: string;
   value: string;
   options: CookieOptions;
 };
+
+function redirectNoStore(url: URL): NextResponse {
+  const res = NextResponse.redirect(url);
+  res.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+  return res;
+}
 
 export async function updateSupabaseSession(request: NextRequest) {
   let response = NextResponse.next({ request });
@@ -30,20 +41,21 @@ export async function updateSupabaseSession(request: NextRequest) {
     pathname.startsWith('/users') ||
     pathname.startsWith('/settings');
 
-  const hasSupabaseCookie = request.cookies
-    .getAll()
-    .some((cookie) => cookie.name.startsWith('sb-'));
+  const hasAuthCookie = hasSupabaseAuthCookie(request.cookies.getAll());
 
-  if (!hasSupabaseCookie) {
+  if (!hasAuthCookie) {
     if (isProtected) {
       const loginUrl = request.nextUrl.clone();
       loginUrl.pathname = '/login';
-      return NextResponse.redirect(loginUrl);
+      return redirectNoStore(loginUrl);
     }
     return response;
   }
 
   const supabase = createServerClient(url, anonKey, {
+    cookieOptions: {
+      name: SUPABASE_AUTH_COOKIE_NAME,
+    },
     global: {
       fetch: createTimedFetch(3500),
     },
@@ -64,18 +76,27 @@ export async function updateSupabaseSession(request: NextRequest) {
   try {
     const {
       data: { user },
+      error,
     } = await supabase.auth.getUser();
+
+    if (
+      error &&
+      (error.name === 'AuthRetryableFetchError' ||
+        (typeof error.status === 'number' && (error.status === 0 || error.status >= 500)))
+    ) {
+      return response;
+    }
 
     if (!user && isProtected) {
       const loginUrl = request.nextUrl.clone();
       loginUrl.pathname = '/login';
-      return NextResponse.redirect(loginUrl);
+      return redirectNoStore(loginUrl);
     }
 
     if (user && pathname === '/login') {
       const dashUrl = request.nextUrl.clone();
       dashUrl.pathname = '/dashboard';
-      return NextResponse.redirect(dashUrl);
+      return redirectNoStore(dashUrl);
     }
   } catch {
     // Transient outage / restart timeout: let client shell load and recover smoothly

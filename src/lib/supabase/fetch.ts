@@ -1,3 +1,15 @@
+export const SUPABASE_AUTH_COOKIE_NAME = 'sb-blossome-auth-token';
+
+export function hasSupabaseAuthCookie(
+  cookies: ReadonlyArray<{ name: string }>,
+): boolean {
+  return cookies.some(
+    (cookie) =>
+      cookie.name === SUPABASE_AUTH_COOKIE_NAME ||
+      cookie.name.startsWith(`${SUPABASE_AUTH_COOKIE_NAME}.`),
+  );
+}
+
 export function getServerSupabaseUrl(): string {
   return (
     process.env.SUPABASE_INTERNAL_URL ||
