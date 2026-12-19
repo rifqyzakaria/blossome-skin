@@ -4,6 +4,7 @@ import { ThemeProvider } from '@/components/ui/ThemeProvider';
 import { ToastProvider } from '@/components/ui/ToastProvider';
 import { ClinicSessionProvider } from '@/hooks/useClinicSession';
 import { ServiceWorkerRegister } from '@/components/pwa/ServiceWorkerRegister';
+import { PersistentPwaDock } from '@/components/layout/PersistentPwaDock';
 
 export const metadata: Metadata = {
   title: 'Blossomé Clinic Management System',
@@ -36,6 +37,7 @@ export default function RootLayout({
             <ClinicSessionProvider>
               <ServiceWorkerRegister />
               {children}
+              <PersistentPwaDock />
             </ClinicSessionProvider>
           </ToastProvider>
         </ThemeProvider>

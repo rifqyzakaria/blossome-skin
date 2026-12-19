@@ -54,7 +54,7 @@ export function Modal({
               {title}
             </h2>
             {subtitle && (
-              <p className="text-xs text-ink-secondary mt-0.5">{subtitle}</p>
+              <p className="text-xs text-ink-secondary mt-0.5 leading-relaxed prose-justify">{subtitle}</p>
             )}
           </div>
           <button

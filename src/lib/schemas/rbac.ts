@@ -46,11 +46,27 @@ export const MENU_KEYS = [
 export const MenuKeySchema = z.enum(MENU_KEYS);
 
 export const THEME_MODES = ['light', 'dark'] as const;
-export const THEME_ACCENTS = ['champagne', 'sage', 'rosewood'] as const;
+export const THEME_ACCENTS = [
+  'champagne',
+  'sage',
+  'rosewood',
+  'ocean',
+  'terracotta',
+  'slate',
+  'plum',
+  'custom',
+] as const;
+export const SURFACE_TONES = ['warm', 'pure', 'cool'] as const;
 
 export const ThemeConfigSchema = z.object({
   mode: z.enum(THEME_MODES).default('light'),
   accent: z.enum(THEME_ACCENTS).default('champagne'),
+  custom_accent: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/, 'Format warna hex harus #RRGGBB')
+    .nullable()
+    .optional(),
+  surface: z.enum(SURFACE_TONES).optional(),
 });
 
 export const MenuOrderSchema = z.array(MenuKeySchema).min(1);
@@ -133,6 +149,7 @@ export type ModuleKey = z.infer<typeof ModuleKeySchema>;
 export type MenuKey = z.infer<typeof MenuKeySchema>;
 export type ThemeMode = z.infer<typeof ThemeConfigSchema>['mode'];
 export type ThemeAccent = z.infer<typeof ThemeConfigSchema>['accent'];
+export type SurfaceTone = (typeof SURFACE_TONES)[number];
 export type ThemeConfig = z.infer<typeof ThemeConfigSchema>;
 export type UserProfile = z.infer<typeof UserProfileSchema>;
 export type RbacPermission = z.infer<typeof RbacPermissionSchema>;

@@ -176,7 +176,7 @@ export function TreatmentsMaster({
             render: (t) => (
               <div>
                 <p className="font-semibold">{t.name}</p>
-                <p className="text-[11px] text-ink-muted line-clamp-1">
+                <p className="text-[11px] text-ink-muted line-clamp-1 prose-justify">
                   {t.description}
                 </p>
               </div>

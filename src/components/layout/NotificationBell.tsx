@@ -83,7 +83,7 @@ export function NotificationBell() {
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-surface border border-hairline shadow-[0_14px_40px_-10px_rgba(20,21,23,0.16)] dark:shadow-[0_16px_44px_-10px_rgba(0,0,0,0.6)] z-50 overflow-hidden">
+        <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-surface border border-ink-primary/15 dark:border-white/15 ring-1 ring-black/5 shadow-2xl z-50 overflow-hidden">
           <div className="px-4 py-3 border-b border-hairline flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="text-xs font-semibold text-ink-primary">Notifikasi</span>
@@ -131,7 +131,7 @@ export function NotificationBell() {
                     <p className="text-xs font-semibold text-ink-primary truncate">
                       {item.title}
                     </p>
-                    <p className="text-xs text-ink-secondary leading-snug">
+                    <p className="text-xs text-ink-secondary leading-snug prose-justify">
                       {item.message}
                     </p>
                     <p className="text-[10px] text-ink-muted tabular-nums pt-0.5">

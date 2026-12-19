@@ -1364,7 +1364,7 @@ export function ReportsAnalyticsView({
               <h2 className="font-display text-xl font-semibold text-ink-primary">
                 Kontribusi Penjualan per Dokter
               </h2>
-              <p className="text-xs text-ink-muted">
+              <p className="text-xs text-ink-muted prose-justify">
                 Akumulasi nilai faktur lunas berdasarkan dokter penanggung jawab
               </p>
             </div>
@@ -1483,7 +1483,7 @@ export function ReportsAnalyticsView({
               <h2 className="font-display text-xl font-semibold text-ink-primary">
                 Pendapatan per Kategori Treatment
               </h2>
-              <p className="text-xs text-ink-muted">
+              <p className="text-xs text-ink-muted prose-justify">
                 Perbandingan performa layanan klinis berdasarkan kategori treatment
               </p>
             </div>
@@ -1543,7 +1543,7 @@ export function ReportsAnalyticsView({
               <h3 className="font-display text-lg font-semibold text-ink-primary">
                 Kinerja Tindakan per Penangan (Dokter / Perawat)
               </h3>
-              <p className="text-xs text-ink-muted">
+              <p className="text-xs text-ink-muted prose-justify">
                 Volume treatment dan omzet yang ditangani masing-masing tenaga klinis
               </p>
             </div>
@@ -1641,7 +1641,7 @@ export function ReportsAnalyticsView({
               <h2 className="font-display text-xl font-semibold text-ink-primary">
                 Beban Pemakaian BHP Tertinggi
               </h2>
-              <p className="text-xs text-ink-muted">
+              <p className="text-xs text-ink-muted prose-justify">
                 Total biaya operasional Bahan Habis Pakai berdasarkan transaksi periode terpilih
               </p>
             </div>
@@ -1805,7 +1805,7 @@ export function ReportsAnalyticsView({
                 <h2 className="font-display text-xl font-semibold text-ink-primary">
                   Struktur Biaya Modal &amp; Beban Fee Karyawan
                 </h2>
-                <p className="text-xs text-ink-muted">
+                <p className="text-xs text-ink-muted prose-justify">
                   Rincian HPP item, BHP, serta gaji net dan komisi Dokter, Perawat &amp; Admin
                 </p>
               </div>
@@ -1898,7 +1898,7 @@ export function ReportsAnalyticsView({
               <h2 className="font-display text-lg font-semibold text-ink-primary">
                 Pendapatan &amp; Laba per Penangan (Dokter, Perawat &amp; Admin)
               </h2>
-              <p className="text-xs text-ink-muted">
+              <p className="text-xs text-ink-muted prose-justify">
                 Rincian omzet penjualan atas nama masing-masing penangan, harga modal (HPP + alokasi BHP), beban fee karyawan, hingga laba bersih
               </p>
             </div>

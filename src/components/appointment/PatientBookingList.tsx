@@ -203,7 +203,7 @@ export function PatientBookingList({
                         </p>
                       )}
                       {apt.notes && (
-                        <p className="text-ink-muted italic">Catatan: {apt.notes}</p>
+                        <p className="text-ink-muted italic leading-relaxed prose-justify">Catatan: {apt.notes}</p>
                       )}
                     </div>
                   </div>

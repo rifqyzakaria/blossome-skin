@@ -219,7 +219,7 @@ export function ProductsMaster({
             render: (p) => (
               <div>
                 <p className="font-semibold">{p.name}</p>
-                <p className="text-[11px] text-ink-muted">{p.formula_notes || '-'}</p>
+                <p className="text-[11px] text-ink-muted prose-justify">{p.formula_notes || '-'}</p>
               </div>
             ),
           },

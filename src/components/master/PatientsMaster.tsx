@@ -265,7 +265,7 @@ export function PatientsMaster({
             </div>
             <div>
               <p className="text-ink-muted">Catatan Klinis</p>
-              <p className="mt-0.5">{detailTarget.clinical_notes || '-'}</p>
+              <p className="mt-0.5 leading-relaxed prose-justify">{detailTarget.clinical_notes || '-'}</p>
             </div>
           </div>
         )}

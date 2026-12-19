@@ -141,7 +141,7 @@ export function ProductCategoriesMaster({
             render: (c) => (
               <div>
                 <p className="font-semibold text-ink-primary">{c.name}</p>
-                <p className="text-[11px] text-ink-muted line-clamp-1">
+                <p className="text-[11px] text-ink-muted line-clamp-1 prose-justify">
                   {c.description || '-'}
                 </p>
               </div>

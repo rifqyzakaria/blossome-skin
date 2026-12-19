@@ -77,7 +77,7 @@ export function ConfirmDialog({
                 {title}
               </h3>
               {description ? (
-                <p className="text-sm text-ink-secondary leading-relaxed">
+                <p className="text-sm text-ink-secondary leading-relaxed prose-justify">
                   {description}
                 </p>
               ) : null}
