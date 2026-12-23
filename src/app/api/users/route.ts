@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { AccountInputSchema, type UserProfile } from '@/lib/schemas';
@@ -31,7 +32,7 @@ async function requireAdminOrSuperuser() {
     .eq('auth_user_id', user.id)
     .single();
   const profile = requesterProfile as UserProfile | null;
-  if (!profile || (profile.role !== 'superuser' && profile.role !== 'admin')) {
+  if (!profile || !profile.is_active || (profile.role !== 'superuser' && profile.role !== 'admin')) {
     return { error: NextResponse.json({ error: 'Akses ditolak.' }, { status: 403 }) };
   }
   return { profile };
@@ -138,9 +139,10 @@ export async function POST(request: NextRequest) {
     }
 
     const profileId = (createdProfile as UserProfile).id;
+    let detailErr: { message?: string } | null = null;
 
     if (data.role === 'doctor') {
-      await adminClient.from('doctors_detail').insert({
+      const { error } = await adminClient.from('doctors_detail').insert({
         user_id: profileId,
         str_number: 'STR-PENDING',
         sip_number: 'SIP-PENDING',
@@ -150,8 +152,9 @@ export async function POST(request: NextRequest) {
         email,
         is_active: data.is_active,
       });
+      detailErr = error;
     } else if (data.role === 'admin') {
-      await adminClient.from('admins_detail').insert({
+      const { error } = await adminClient.from('admins_detail').insert({
         user_id: profileId,
         position: 'Staf Klinik',
         shift: 'Pagi (08:30 - 16:30 WIB)',
@@ -159,8 +162,9 @@ export async function POST(request: NextRequest) {
         email,
         is_active: data.is_active,
       });
+      detailErr = error;
     } else if (data.role === 'nurse') {
-      await adminClient.from('nurses_detail').insert({
+      const { error } = await adminClient.from('nurses_detail').insert({
         user_id: profileId,
         full_name: data.full_name.trim(),
         str_number: 'STR-PENDING',
@@ -170,9 +174,10 @@ export async function POST(request: NextRequest) {
         address: data.address.trim(),
         is_active: data.is_active,
       });
+      detailErr = error;
     } else if (data.role === 'marketing') {
-      const refCode = `MKT-${String(Date.now()).slice(-4)}`;
-      await adminClient.from('marketers_detail').insert({
+      const refCode = `MKT-${randomUUID().slice(0, 6).toUpperCase()}`;
+      const { error } = await adminClient.from('marketers_detail').insert({
         user_id: profileId,
         full_name: data.full_name.trim(),
         referral_code: refCode,
@@ -182,10 +187,11 @@ export async function POST(request: NextRequest) {
         default_patient_fee: 100000,
         is_active: data.is_active,
       });
+      detailErr = error;
     } else if (data.role === 'patient') {
       const year = new Date().getFullYear();
-      const suffix = String(Math.floor(1000 + Math.random() * 9000));
-      await adminClient.from('patients_detail').insert({
+      const suffix = randomUUID().slice(0, 6).toUpperCase();
+      const { error } = await adminClient.from('patients_detail').insert({
         user_id: profileId,
         mr_number: `RM-${year}-${suffix}`,
         birth_date: '1995-01-01',
@@ -197,6 +203,16 @@ export async function POST(request: NextRequest) {
         clinical_notes: '',
         is_active: data.is_active,
       });
+      detailErr = error;
+    }
+
+    if (detailErr) {
+      await adminClient.from('users_profile').delete().eq('id', profileId);
+      await adminClient.auth.admin.deleteUser(authData.user.id);
+      return NextResponse.json(
+        { error: detailErr.message ?? 'Gagal menyimpan detail akun.' },
+        { status: 500 },
+      );
     }
 
     return NextResponse.json({ profile: createdProfile }, { status: 201 });
